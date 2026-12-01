@@ -14,6 +14,14 @@ CREATE TABLE IF NOT EXISTS `sync_state` (
     `updated_at` TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
+CREATE TABLE IF NOT EXISTS `local_assets` (
+    `kunci` TEXT PRIMARY KEY,
+    `version` TEXT NOT NULL DEFAULT '1',
+    `mime_type` TEXT NULL,
+    `data_blob` BLOB NOT NULL,
+    `updated_at` TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
 CREATE TABLE IF NOT EXISTS `local_printer_binding` (
     `id` INTEGER PRIMARY KEY CHECK (`id` = 1),
     `printer_profile_uuid` TEXT NULL,
