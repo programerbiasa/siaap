@@ -12,17 +12,34 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
 | `ServerApiClient.xojo_code` | Menghubungi server lokal (`http://127.0.0.1:8000` saat uji / `http://192.168.1.254/siaap` di sekolah): `CheckPortFast` (`TCPSocket` 1,5 detik), `CheckHost` (`/api/server-status`), unduh logo ke SQLite jika `logo_version` berubah, `LoginOnline`, dan `PullMasterData` (`/api/v1/sync/pull`). |
 | `SessionManager.xojo_code` | Mengelola sesi petugas aktif; otomatis **fallback ke login offline SQLite** saat server/listrik padam. |
 | `DesktopUpdater.xojo_code` | Cek & unduh installer `.exe` (Inno Setup) **100% hanya dari server lokal LAN** (`/api/v1/desktop/latest` & `/api/v1/desktop/download`). **Tidak pernah mengakses internet/GitHub.** |
+| `UITheme.xojo_code` | Palet warna terpusat berbasis `Color.RGB(R, G, B)` yang serasi dengan portal Web SIAAP (Slate + Emerald + status Hijau/Oranye/Merah). |
+
+### Palet Warna Standar SIAAP (`Color.RGB`)
+
+| Peran Warna | Method `UITheme` | Nilai RGB |
+| :--- | :--- | :--- |
+| Latar Jendela | `UITheme.BgWindow` | `RGB(248, 250, 252)` |
+| Latar Kartu / Panel | `UITheme.BgCard` | `RGB(255, 255, 255)` |
+| Header Gelap | `UITheme.BgHeaderDark` | `RGB(15, 23, 42)` |
+| Aksen Utama | `UITheme.Primary` | `RGB(5, 150, 105)` |
+| Teks Utama / Judul | `UITheme.TextPrimary` | `RGB(15, 23, 42)` |
+| Teks Sekunder / Keterangan | `UITheme.TextSecondary` | `RGB(100, 116, 139)` |
+| Status Online / Berhasil | `UITheme.StatusOnline` | `RGB(22, 163, 74)` |
+| Status Mode Offline | `UITheme.StatusOffline` | `RGB(217, 119, 6)` |
+| Status Error / Gagal | `UITheme.StatusError` | `RGB(220, 38, 38)` |
+| Garis / Border Tipis | `UITheme.BorderLight` | `RGB(226, 232, 240)` |
 
 ---
 
 ## 2. Langkah Membuat Proyek di Xojo 2024r1
 
 1. Buka **Xojo 2024r1** → **New Project → Desktop** → beri nama `SIAAP`, simpan di folder `desktop-xojo\SIAAP.xojo_binary_project`.
-2. **Drag & drop** keempat file `.xojo_code` dari folder `desktop-xojo\` ke panel *Navigator* Xojo:
+2. **Drag & drop** kelima file `.xojo_code` dari folder `desktop-xojo\` ke panel *Navigator* Xojo:
    * `LocalDB.xojo_code`
    * `ServerApiClient.xojo_code`
    * `SessionManager.xojo_code`
    * `DesktopUpdater.xojo_code`
+   * `UITheme.xojo_code`
 3. Pada `App` → *Inspector*: atur `DefaultWindow = LoginWindow`.
 4. Tambahkan event `Opening()` pada `App`:
    ```xojo
@@ -79,6 +96,16 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
 
 * **Event `Opening()` pada `LoginWindow`:**
   ```xojo
+  // Terapkan tema warna RGB
+  Self.HasBackgroundColor = True
+  Self.BackgroundColor = UITheme.BgWindow
+  lblAppName.TextColor = UITheme.TextPrimary
+  lblInstansi.TextColor = UITheme.Primary
+  lblFullName.TextColor = UITheme.TextSecondary
+  lblUserCaption.TextColor = UITheme.TextPrimary
+  lblPassCaption.TextColor = UITheme.TextPrimary
+  lblStatus.TextColor = UITheme.TextSecondary
+
   // 1. Tampilkan logo & nama langsung dari SQLite lokal (instan walau offline!)
   RefreshBrandingFromSQLite
   txtUsername.Text = LocalDB.GetState("last_username", "")
@@ -92,8 +119,9 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
   ```xojo
   Var msg As String = ""
   Var dbOk As Boolean = False
-  Call ServerApiClient.CheckHost(ServerApiClient.GetBaseUrl, msg, dbOk)
+  Var connected As Boolean = ServerApiClient.CheckHost(ServerApiClient.GetBaseUrl, msg, dbOk)
   lblStatus.Text = msg
+  lblStatus.TextColor = If(connected, UITheme.StatusOnline, UITheme.StatusOffline)
 
   // Perbarui tampilan jika logo / nama aplikasi di server baru saja berubah
   RefreshBrandingFromSQLite
@@ -149,6 +177,12 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
 
 * **Event `Opening()`:**
   ```xojo
+  Self.HasBackgroundColor = True
+  Self.BackgroundColor = UITheme.BgWindow
+  lblServerCaption.TextColor = UITheme.TextPrimary
+  lblDeviceCaption.TextColor = UITheme.TextPrimary
+  lblTestResult.TextColor = UITheme.TextSecondary
+
   txtServerUrl.Text = ServerApiClient.GetBaseUrl
   txtDeviceCode.Text = LocalDB.GetState("device_code", "TU-PC1")
   lblTestResult.Text = "Masukkan alamat server lalu klik Cek Host."
@@ -160,9 +194,11 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
   Var dbOk As Boolean = False
   If ServerApiClient.CheckHost(txtServerUrl.Text, msg, dbOk) Then
     lblTestResult.Text = "BERHASIL: " + msg
+    lblTestResult.TextColor = UITheme.StatusOnline
     btnSaveHost.Enabled = True
   Else
     lblTestResult.Text = "GAGAL: " + msg
+    lblTestResult.TextColor = UITheme.StatusError
     btnSaveHost.Enabled = False
   End If
   ```
@@ -209,12 +245,16 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
 * **Event `Opening()` pada `MainWindow`:**
   ```xojo
   Self.Maximize
+  Self.HasBackgroundColor = True
+  Self.BackgroundColor = UITheme.BgWindow
 
   Var shortName As String = LocalDB.GetSetting("singkatan_aplikasi", "SIAAP")
   Var instansi As String = LocalDB.GetSetting("nama_instansi", "SD Kreatif Cendekia")
   Self.Title = shortName + " — " + instansi
   lblHeaderApp.Text = shortName
+  lblHeaderApp.TextColor = UITheme.TextPrimary
   lblHeaderInstansi.Text = instansi
+  lblHeaderInstansi.TextColor = UITheme.Primary
 
   Var logoPic As Picture = LocalDB.LoadLogoPicture
   If logoPic <> Nil Then
@@ -222,10 +262,13 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
   End If
 
   lblOperatorInfo.Text = "Petugas: " + SessionManager.NamaLengkap
+  lblOperatorInfo.TextColor = UITheme.TextPrimary
   If SessionManager.IsOfflineMode Then
     lblSyncBadge.Text = "Mode Offline (SQLite Lokal)"
+    lblSyncBadge.TextColor = UITheme.StatusOffline
   Else
     lblSyncBadge.Text = "Terhubung ke Server Lokal"
+    lblSyncBadge.TextColor = UITheme.StatusOnline
   End If
 
   lstMenu.AddRow("Ringkasan Loket")
