@@ -36,13 +36,13 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
 
 ## 3. Desain & Kode `LoginWindow` (Kecil & Rapi di Tengah Layar)
 
-* **Properti Window:** `Name = LoginWindow`, `Width = 460`, `Height = 540`, `Resizeable = False`, `MaximizeButton = False`, `DefaultLocation = MainScreen`, `Title = Masuk — SIAAP`.
+* **Properti Window:** `Name = LoginWindow`, `Width = 460`, `Height = 540`, `Resizable = False`, `HasMaximizeButton = False`, `DefaultLocation = MainScreen`, `Title = Masuk — SIAAP`.
 * **Daftar Kontrol:**
   * `imgLogo` (`DesktopImageViewer`, `80×80`, di tengah atas)
   * `lblAppName` (`DesktopLabel`, Bold 18pt, rata tengah)
   * `lblInstansi` (`DesktopLabel`, 11pt, rata tengah)
   * `txtUsername` (`DesktopTextField`, Hint: `Username`)
-  * `txtPassword` (`DesktopTextField`, `Password = True`, Hint: `Kata Sandi`)
+  * `txtPassword` (`PasswordField`, Hint: `Kata Sandi`)
   * `btnLogin` (`DesktopButton`, Caption: `Masuk`, `Default = True`)
   * `btnServerConfig` (`DesktopButton`, Caption: `Pengaturan Server`)
   * `lblStatus` (`DesktopLabel`, status Online / Mode Offline di bawah)
@@ -113,7 +113,7 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
 
 ## 4. Desain & Kode `ServerConfigWindow` (Dialog Pengaturan Host Dinamis)
 
-* **Properti Window:** `Name = ServerConfigWindow`, `Type = Movable Modal`, `Width = 480`, `Height = 320`, `Resizeable = False`, `Title = Pengaturan Server SIAAP`.
+* **Properti Window:** `Name = ServerConfigWindow`, `Type = Movable Modal`, `Width = 480`, `Height = 320`, `Resizable = False`, `Title = Pengaturan Server SIAAP`.
 * **Daftar Kontrol:**
   * `txtServerUrl` (`DesktopTextField`, Hint: `http://192.168.1.254/siaap atau http://127.0.0.1:8000`)
   * `txtDeviceCode` (`DesktopTextField`, Hint: `TU-PC1`)
@@ -164,7 +164,7 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
   // Cek apakah server lokal menyimpan installer .exe desktop versi baru (tanpa internet!)
   Var updInfo As Dictionary
   If DesktopUpdater.CheckLocalServerUpdate(updInfo) Then
-    Var newVer As String = updInfo.Lookup("version", "").StringValue
+    Var newVer As String = LocalDB.JsonStr(updInfo, "version", "")
     Var dlg As New MessageDialog
     dlg.Message = "Pembaruan Aplikasi Desktop Tersedia (v" + newVer + ")"
     dlg.Explanation = "Installer terbaru sudah tersedia di server lokal sekolah. Unduh dan perbarui sekarang?"

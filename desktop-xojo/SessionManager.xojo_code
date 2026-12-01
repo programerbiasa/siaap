@@ -1,7 +1,43 @@
 #tag Module
 Protected Module SessionManager
+	#tag Property, Flags = &h0
+		Public ActiveToken As String
+	#tag EndProperty
+
+	#tag Property, Flags = &h0
+		Public IsLoggedIn As Boolean
+	#tag EndProperty
+
+	#tag Property, Flags = &h0
+		Public IsOfflineMode As Boolean
+	#tag EndProperty
+
+	#tag Property, Flags = &h0
+		Public Jabatan As String
+	#tag EndProperty
+
+	#tag Property, Flags = &h0
+		Public NamaLengkap As String
+	#tag EndProperty
+
+	#tag Property, Flags = &h0
+		Public Role As String
+	#tag EndProperty
+
+	#tag Property, Flags = &h0
+		Public UserID As Integer
+	#tag EndProperty
+
+	#tag Property, Flags = &h0
+		Public Username As String
+	#tag EndProperty
+
+	#tag Property, Flags = &h0
+		Public UserUUID As String
+	#tag EndProperty
+
 	#tag Method, Flags = &h0
-		Function Login(username As String, password As String, ByRef statusMessage As String) As Boolean
+		Public Function Login(username As String, password As String, ByRef statusMessage As String) As Boolean
 		  // Coba login online ke server SIAAP; jika server offline/mati lampu, otomatis fallback ke cache SQLite lokal
 		  If username.Trim = "" Or password = "" Then
 		    statusMessage = "Username dan kata sandi wajib diisi."
@@ -12,15 +48,15 @@ Protected Module SessionManager
 		  Var isNetworkError As Boolean = False
 		  Var onlineRes As Dictionary = ServerApiClient.LoginOnline(username, password, errMsg, isNetworkError)
 
-		  If onlineRes <> Nil Then
+		  If onlineRes <> Nil And onlineRes.HasKey("user") And onlineRes.Value("user") IsA Dictionary Then
 		    Var u As Dictionary = onlineRes.Value("user")
-		    ActiveToken = onlineRes.Lookup("token", "").StringValue
-		    UserID = u.Lookup("id", 0).IntegerValue
-		    UserUUID = u.Lookup("uuid", "").StringValue
-		    Username = u.Lookup("username", "").StringValue
-		    NamaLengkap = u.Lookup("nama_lengkap", "").StringValue
-		    Jabatan = u.Lookup("jabatan", "").StringValue
-		    Role = u.Lookup("role", "admin_tu").StringValue
+		    ActiveToken = LocalDB.JsonStr(onlineRes, "token", "")
+		    UserID = LocalDB.JsonInt(u, "id", 0)
+		    UserUUID = LocalDB.JsonStr(u, "uuid", "")
+		    Username = LocalDB.JsonStr(u, "username", "")
+		    NamaLengkap = LocalDB.JsonStr(u, "nama_lengkap", "")
+		    Jabatan = LocalDB.JsonStr(u, "jabatan", "")
+		    Role = LocalDB.JsonStr(u, "role", "admin_tu")
 		    IsLoggedIn = True
 		    IsOfflineMode = False
 		    LocalDB.SetState("last_username", Username)
@@ -28,17 +64,17 @@ Protected Module SessionManager
 		    Return True
 		  End If
 
-		  // Jika server memang tidak terjangkau, coba verifikasi akun terhadap cache SQLite lokal
+		  // Jika server tidak terjangkau, verifikasi akun terhadap cache SQLite lokal
 		  If isNetworkError Then
 		    Var offlineUser As Dictionary = LocalDB.VerifyOfflineLogin(username, password)
 		    If offlineUser <> Nil Then
 		      ActiveToken = LocalDB.GetState("active_token", "")
-		      UserID = offlineUser.Lookup("id", 0).IntegerValue
-		      UserUUID = offlineUser.Lookup("uuid", "").StringValue
-		      Username = offlineUser.Lookup("username", "").StringValue
-		      NamaLengkap = offlineUser.Lookup("nama_lengkap", "").StringValue
-		      Jabatan = offlineUser.Lookup("jabatan", "").StringValue
-		      Role = offlineUser.Lookup("role", "admin_tu").StringValue
+		      UserID = LocalDB.JsonInt(offlineUser, "id", 0)
+		      UserUUID = LocalDB.JsonStr(offlineUser, "uuid", "")
+		      Username = LocalDB.JsonStr(offlineUser, "username", "")
+		      NamaLengkap = LocalDB.JsonStr(offlineUser, "nama_lengkap", "")
+		      Jabatan = LocalDB.JsonStr(offlineUser, "jabatan", "")
+		      Role = LocalDB.JsonStr(offlineUser, "role", "admin_tu")
 		      IsLoggedIn = True
 		      IsOfflineMode = True
 		      statusMessage = "Masuk dalam Mode Offline (server sedang tidak terjangkau)."
@@ -54,7 +90,7 @@ Protected Module SessionManager
 	#tag EndMethod
 
 	#tag Method, Flags = &h0
-		Sub Logout()
+		Public Sub Logout()
 		  IsLoggedIn = False
 		  IsOfflineMode = False
 		  ActiveToken = ""
@@ -66,41 +102,5 @@ Protected Module SessionManager
 		  Role = ""
 		End Sub
 	#tag EndMethod
-
-	#tag Property, Flags = &h0
-		ActiveToken As String
-	#tag EndProperty
-
-	#tag Property, Flags = &h0
-		IsLoggedIn As Boolean
-	#tag EndProperty
-
-	#tag Property, Flags = &h0
-		IsOfflineMode As Boolean
-	#tag EndProperty
-
-	#tag Property, Flags = &h0
-		Jabatan As String
-	#tag EndProperty
-
-	#tag Property, Flags = &h0
-		NamaLengkap As String
-	#tag EndProperty
-
-	#tag Property, Flags = &h0
-		Role As String
-	#tag EndProperty
-
-	#tag Property, Flags = &h0
-		UserID As Integer
-	#tag EndProperty
-
-	#tag Property, Flags = &h0
-		Username As String
-	#tag EndProperty
-
-	#tag Property, Flags = &h0
-		UserUUID As String
-	#tag EndProperty
 End Module
 #tag EndModule

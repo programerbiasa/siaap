@@ -4,11 +4,13 @@ Protected Module DesktopUpdater
 	#tag EndConstant
 
 	#tag Method, Flags = &h0
-		Function CheckLocalServerUpdate(ByRef updateInfo As Dictionary) As Boolean
+		Public Function CheckLocalServerUpdate(ByRef updateInfo As Dictionary) As Boolean
 		  // HANYA menghubungi server lokal (Raspberry Pi / localhost) — TIDAK PERNAH ke internet/GitHub!
 		  updateInfo = Nil
-		  Var endpoint As String = ServerApiClient.GetBaseUrl + "/api/v1/desktop/latest?current_version=" + kAppVersion
+		  Var baseUrl As String = ServerApiClient.GetBaseUrl
+		  If Not ServerApiClient.CheckPortFast(baseUrl, 1.5) Then Return False
 
+		  Var endpoint As String = baseUrl + "/api/v1/desktop/latest?current_version=" + kAppVersion
 		  Var conn As New URLConnection
 		  conn.RequestHeader("Accept") = "application/json"
 
@@ -16,10 +18,11 @@ Protected Module DesktopUpdater
 		    Var raw As String = conn.SendSync("GET", endpoint, 4)
 		    If conn.HTTPStatusCode <> 200 Then Return False
 
-		    Var parsed As Dictionary = ParseJSON(raw)
-		    If parsed = Nil Then Return False
+		    Var parsedVar As Variant = ParseJSON(raw)
+		    If Not (parsedVar IsA Dictionary) Then Return False
+		    Var parsed As Dictionary = parsedVar
 
-		    If parsed.Lookup("available", False).BooleanValue And parsed.Lookup("update_required", False).BooleanValue Then
+		    If LocalDB.JsonBool(parsed, "available", False) And LocalDB.JsonBool(parsed, "update_required", False) Then
 		      updateInfo = parsed
 		      Return True
 		    End If
@@ -31,7 +34,7 @@ Protected Module DesktopUpdater
 	#tag EndMethod
 
 	#tag Method, Flags = &h0
-		Function DownloadAndLaunchInstaller(updateInfo As Dictionary, ByRef errMsg As String) As Boolean
+		Public Function DownloadAndLaunchInstaller(updateInfo As Dictionary, ByRef errMsg As String) As Boolean
 		  // Unduh file installer .exe (Inno Setup) dari server lokal LAN lalu jalankan pembaruan
 		  errMsg = ""
 		  If updateInfo = Nil Then
@@ -39,8 +42,8 @@ Protected Module DesktopUpdater
 		    Return False
 		  End If
 
-		  Var downloadUrl As String = updateInfo.Lookup("download_url", "").StringValue
-		  Var filename As String = updateInfo.Lookup("filename", "SIAAP-Desktop-Setup.exe").StringValue
+		  Var downloadUrl As String = LocalDB.JsonStr(updateInfo, "download_url", "")
+		  Var filename As String = LocalDB.JsonStr(updateInfo, "filename", "SIAAP-Desktop-Setup.exe")
 		  If downloadUrl = "" Then
 		    errMsg = "URL unduhan installer lokal kosong."
 		    Return False
