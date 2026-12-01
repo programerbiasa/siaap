@@ -34,6 +34,43 @@ class SiaapCoreTest extends TestCase
         $this->actingAs($admin)->get('/master/jenis-transaksi')->assertOk();
     }
 
+    public function test_can_create_and_update_other_users_with_roles(): void
+    {
+        $admin = User::query()->where('username', 'superadmin')->firstOrFail();
+
+        $this->actingAs($admin)
+            ->post('/master/users', [
+                'username'             => 'buida_uji',
+                'role'                 => 'admin_tu',
+                'nama_lengkap'         => 'Bu Ida (Uji)',
+                'jabatan'              => 'Admin TU',
+                'password'             => 'rahasia123',
+                'pin'                  => '1234',
+                'is_active'            => '1',
+            ])
+            ->assertRedirect('/master/users')
+            ->assertSessionHas('success');
+
+        $created = User::query()->where('username', 'buida_uji')->firstOrFail();
+        $this->assertSame('admin_tu', $created->role);
+
+        $this->actingAs($admin)
+            ->put("/master/users/{$created->id}", [
+                'username'             => 'buida_uji',
+                'role'                 => 'kepsek',
+                'nama_lengkap'         => 'Bu Ida, S.Pd',
+                'jabatan'              => 'Kepala Sekolah',
+                'is_default_signatory' => '1',
+                'is_active'            => '1',
+            ])
+            ->assertRedirect('/master/users')
+            ->assertSessionHas('success');
+
+        $this->assertSame('kepsek', $created->fresh()->role);
+
+        $created->forceDelete();
+    }
+
     public function test_xojo_sync_push_is_idempotent_and_creates_notification(): void
     {
         $admin = User::query()->where('username', 'superadmin')->firstOrFail();

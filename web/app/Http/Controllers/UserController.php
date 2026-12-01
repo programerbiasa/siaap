@@ -37,6 +37,11 @@ class UserController extends Controller
             'role'                 => ['required', Rule::in(array_keys(User::ROLE_LABELS))],
             'is_default_signatory' => ['nullable', 'boolean'],
             'is_active'            => ['nullable', 'boolean'],
+        ], [
+            'username.unique'     => 'Username sudah digunakan oleh akun lain. Gunakan username yang berbeda.',
+            'username.alpha_dash' => 'Username hanya boleh berisi huruf, angka, tanda hubung (-), atau garis bawah (_).',
+            'password.min'        => 'Kata sandi minimal 6 karakter.',
+            'pin.digits_between'  => 'PIN Quick-Switch harus berupa 4 sampai 8 digit angka.',
         ]);
 
         $isSignatory = $request->boolean('is_default_signatory');
@@ -81,6 +86,11 @@ class UserController extends Controller
             'role'                 => ['required', Rule::in(array_keys(User::ROLE_LABELS))],
             'is_default_signatory' => ['nullable', 'boolean'],
             'is_active'            => ['nullable', 'boolean'],
+        ], [
+            'username.unique'     => 'Username sudah digunakan oleh akun lain.',
+            'username.alpha_dash' => 'Username hanya boleh berisi huruf, angka, tanda hubung (-), atau garis bawah (_).',
+            'password.min'        => 'Kata sandi minimal 6 karakter.',
+            'pin.digits_between'  => 'PIN Quick-Switch harus berupa 4 sampai 8 digit angka.',
         ]);
 
         $before = $user->toArray();
