@@ -5,13 +5,17 @@ Protected Module LocalDB
 	#tag EndProperty
 
 	#tag Property, Flags = &h0
+		Public IsConnected As Boolean = False
+	#tag EndProperty
+
+	#tag Property, Flags = &h0
 		Public LastError As String
 	#tag EndProperty
 
 	#tag Method, Flags = &h0
 		Public Function Connect() As Boolean
 		  // Membuka atau membuat database SQLite lokal di %APPDATA%\SIAAP\siaap_local.sqlite
-		  If DB <> Nil And DB.IsConnected Then
+		  If DB <> Nil And IsConnected Then
 		    Return True
 		  End If
 
@@ -36,10 +40,12 @@ Protected Module LocalDB
 		    DB.ExecuteSQL("PRAGMA synchronous = FULL;")
 		    DB.ExecuteSQL("PRAGMA foreign_keys = ON;")
 
+		    IsConnected = True
 		    EnsureSchema
 		    EnsureDefaultState
 		    Return True
 		  Catch err As DatabaseException
+		    IsConnected = False
 		    LastError = "Gagal membuka SQLite lokal: " + err.Message
 		    Return False
 		  End Try
