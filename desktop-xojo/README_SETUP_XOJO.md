@@ -9,7 +9,7 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
 | Berkas | Fungsi Utama |
 | :--- | :--- |
 | `LocalDB.xojo_code` | Membuka/membuat SQLite lokal di `%APPDATA%\SIAAP\siaap_local.sqlite` (`WAL mode`, `synchronous = FULL`, `foreign_keys = ON`), menyimpan **nama aplikasi, lembaga, biner logo (`local_assets` BLOB)**, cache login offline, serta seluruh data master hasil sinkronisasi. |
-| `ServerApiClient.xojo_code` | Menghubungi server lokal (`http://127.0.0.1:8000` saat uji / `http://192.168.1.254/siaap` di sekolah): `CheckHost` (`/api/server-status`), unduh logo ke SQLite jika `logo_version` berubah, `LoginOnline`, dan `PullMasterData` (`/api/v1/sync/pull`). |
+| `ServerApiClient.xojo_code` | Menghubungi server lokal (`http://127.0.0.1:8000` saat uji / `http://192.168.1.254/siaap` di sekolah): `CheckPortFast` (`TCPSocket` 1,5 detik), `CheckHost` (`/api/server-status`), unduh logo ke SQLite jika `logo_version` berubah, `LoginOnline`, dan `PullMasterData` (`/api/v1/sync/pull`). |
 | `SessionManager.xojo_code` | Mengelola sesi petugas aktif; otomatis **fallback ke login offline SQLite** saat server/listrik padam. |
 | `DesktopUpdater.xojo_code` | Cek & unduh installer `.exe` (Inno Setup) **100% hanya dari server lokal LAN** (`/api/v1/desktop/latest` & `/api/v1/desktop/download`). **Tidak pernah mengakses internet/GitHub.** |
 
@@ -34,28 +34,42 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
 
 ---
 
-## 3. Desain & Kode `LoginWindow` (Kecil & Rapi di Tengah Layar)
+## 3. Desain, Posisi, Ukuran, & Kode `LoginWindow` (Kecil di Tengah Layar)
 
-* **Properti Window:** `Name = LoginWindow`, `Width = 460`, `Height = 540`, `Resizable = False`, `HasMaximizeButton = False`, `DefaultLocation = MainScreen`, `Title = Masuk — SIAAP`.
-* **Daftar Kontrol:**
-  * `imgLogo` (`DesktopImageViewer`, `80×80`, di tengah atas)
-  * `lblAppName` (`DesktopLabel`, Bold 18pt, rata tengah)
-  * `lblInstansi` (`DesktopLabel`, 11pt, rata tengah)
-  * `txtUsername` (`DesktopTextField`, Hint: `Username`)
-  * `txtPassword` (`PasswordField`, Hint: `Kata Sandi`)
-  * `btnLogin` (`DesktopButton`, Caption: `Masuk`, `Default = True`)
-  * `btnServerConfig` (`DesktopButton`, Caption: `Pengaturan Server`)
-  * `lblStatus` (`DesktopLabel`, status Online / Mode Offline di bawah)
-  * `tmrCheckServer` (`Timer`, `Period = 150`, `RunMode = Off`)
+* **Properti Window (`Inspector`):**
+  * `Name`: `LoginWindow`
+  * `Title`: `Masuk — SIAAP`
+  * `Width`: `460` | `Height`: `540`
+  * `Resizable`: `Off` (`False`) | `HasMaximizeButton`: `Off` (`False`)
+  * `DefaultLocation`: `MainScreen`
+
+* **Daftar Kontrol dari Library Xojo 2024r1 (Posisi & Ukuran Eksak):**
+
+| Nama Kontrol | Item di Library Xojo | Left | Top | Width | Height | Properti Penting |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- |
+| `imgLogo` | `ImageViewer` (`DesktopImageViewer`) | `190` | `28` | `80` | `80` | `HasBorder = False` |
+| `lblAppName` | `Label` (`DesktopLabel`) | `40` | `120` | `380` | `32` | `TextAlign = Center`, `Bold = True`, `FontSize = 20`, `Text = "SIAAP"` |
+| `lblInstansi` | `Label` (`DesktopLabel`) | `40` | `154` | `380` | `22` | `TextAlign = Center`, `FontSize = 11`, `Text = "SD Kreatif Cendekia"` |
+| `lblFullName` | `Label` (`DesktopLabel`) | `40` | `178` | `380` | `32` | `TextAlign = Center`, `Multiline = True`, `FontSize = 9` |
+| `lblUserCaption` | `Label` (`DesktopLabel`) | `40` | `226` | `380` | `20` | `Text = "Username"`, `Bold = True`, `FontSize = 10` |
+| `txtUsername` | `TextField` (`DesktopTextField`) | `40` | `248` | `380` | `32` | `Hint = "Masukkan username"` |
+| `lblPassCaption` | `Label` (`DesktopLabel`) | `40` | `292` | `380` | `20` | `Text = "Kata Sandi"`, `Bold = True`, `FontSize = 10` |
+| `txtPassword` | `PasswordField` | `40` | `314` | `380` | `32` | `Hint = "Masukkan kata sandi"` |
+| `btnLogin` | `DefaultButton` (`DesktopButton`) | `40` | `368` | `380` | `38` | `Caption = "Masuk"`, `Default = True` |
+| `btnServerConfig` | `Button` (`DesktopButton`) | `140` | `418` | `180` | `30` | `Caption = "Pengaturan Server"` |
+| `lblStatus` | `Label` (`DesktopLabel`) | `24` | `470` | `412` | `46` | `TextAlign = Center`, `Multiline = True`, `FontSize = 9` |
+| `tmrCheckServer` | `Timer` *(tarik ke Shelf bawah)* | — | — | — | — | `Period = 150`, `RunMode = Off` |
 
 * **Method `RefreshBrandingFromSQLite()` pada `LoginWindow`:**
   ```xojo
   Var shortName As String = LocalDB.GetSetting("singkatan_aplikasi", "SIAAP")
+  Var fullName As String = LocalDB.GetSetting("nama_aplikasi", "Sistem Informasi dan Aplikasi Administrasi Perbendaharaan")
   Var instansi As String = LocalDB.GetSetting("nama_instansi", "SD Kreatif Cendekia")
 
   Self.Title = "Masuk — " + shortName
   lblAppName.Text = shortName
   lblInstansi.Text = instansi
+  lblFullName.Text = fullName
 
   Var logoPic As Picture = LocalDB.LoadLogoPicture
   If logoPic <> Nil Then
@@ -111,15 +125,27 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
 
 ---
 
-## 4. Desain & Kode `ServerConfigWindow` (Dialog Pengaturan Host Dinamis)
+## 4. Desain, Posisi, Ukuran, & Kode `ServerConfigWindow` (Dialog Pengaturan Host)
 
-* **Properti Window:** `Name = ServerConfigWindow`, `Type = Movable Modal`, `Width = 480`, `Height = 320`, `Resizable = False`, `Title = Pengaturan Server SIAAP`.
-* **Daftar Kontrol:**
-  * `txtServerUrl` (`DesktopTextField`, Hint: `http://192.168.1.254/siaap atau http://127.0.0.1:8000`)
-  * `txtDeviceCode` (`DesktopTextField`, Hint: `TU-PC1`)
-  * `btnTestHost` (`DesktopButton`, Caption: `Cek Host`)
-  * `btnSaveHost` (`DesktopButton`, Caption: `Simpan Host`, `Enabled = False`)
-  * `lblTestResult` (`DesktopLabel`, `Multiline = True`)
+* **Properti Window (`Inspector`):**
+  * `Name`: `ServerConfigWindow`
+  * `Type`: `Movable Modal`
+  * `Title`: `Pengaturan Server SIAAP`
+  * `Width`: `480` | `Height`: `320`
+  * `Resizable`: `Off` (`False`) | `DefaultLocation`: `ParentWindow`
+
+* **Daftar Kontrol dari Library Xojo 2024r1 (Posisi & Ukuran Eksak):**
+
+| Nama Kontrol | Item di Library Xojo | Left | Top | Width | Height | Properti Penting |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- |
+| `lblServerCaption` | `Label` (`DesktopLabel`) | `24` | `22` | `432` | `20` | `Text = "Alamat Server SIAAP (LAN Sekolah / Lokal)"`, `Bold = True` |
+| `txtServerUrl` | `TextField` (`DesktopTextField`) | `24` | `44` | `432` | `30` | `Hint = "http://192.168.1.254/siaap atau http://127.0.0.1:8000"` |
+| `lblDeviceCaption` | `Label` (`DesktopLabel`) | `24` | `88` | `432` | `20` | `Text = "Kode Perangkat Loket (untuk Nomor Kuitansi)"`, `Bold = True` |
+| `txtDeviceCode` | `TextField` (`DesktopTextField`) | `24` | `110` | `200` | `30` | `Hint = "TU-PC1"` |
+| `lblTestResult` | `Label` (`DesktopLabel`) | `24` | `156` | `432` | `82` | `Multiline = True`, `FontSize = 10` |
+| `btnTestHost` | `Button` (`DesktopButton`) | `24` | `258` | `130` | `34` | `Caption = "Cek Host"` |
+| `btnCancel` | `CancelButton` (`DesktopButton`) | `236` | `258` | `100` | `34` | `Caption = "Batal"`, `Cancel = True` |
+| `btnSaveHost` | `DefaultButton` (`DesktopButton`) | `346` | `258` | `110` | `34` | `Caption = "Simpan Host"`, `Enabled = False`, `Default = True` |
 
 * **Event `Opening()`:**
   ```xojo
@@ -141,6 +167,11 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
   End If
   ```
 
+* **Event `Pressed()` pada `btnCancel`:**
+  ```xojo
+  Self.Close
+  ```
+
 * **Event `Pressed()` pada `btnSaveHost`:**
   ```xojo
   ServerApiClient.SaveBaseUrl(txtServerUrl.Text)
@@ -153,13 +184,55 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
 
 ---
 
-## 5. Desain & Kode Awal `MainWindow` (`Maximized`, Taskbar Tetap Tampil)
+## 5. Desain, Posisi, Ukuran, Locking, & Kode Awal `MainWindow` (`Maximized`)
 
-* **Properti Window:** `Name = MainWindow`, `MinimumWidth = 1024`, `MinimumHeight = 680`, `FullScreen = False`.
-* **Event `Opening()`:**
+* **Properti Window (`Inspector`):**
+  * `Name`: `MainWindow`
+  * `Width`: `1100` | `Height`: `700` *(ukuran saat desain)*
+  * `MinimumWidth`: `1024` | `MinimumHeight`: `680`
+  * `Resizable`: `On` (`True`) | `HasMaximizeButton`: `On` (`True`) | `FullScreen`: `Off` (`False`)
+
+* **Daftar Kontrol Awal dari Library Xojo 2024r1 (Posisi, Ukuran, & Locking Eksak):**
+
+| Nama Kontrol | Item di Library Xojo | Left | Top | Width | Height | Locking (Inspector) | Properti Penting |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
+| `imgHeaderLogo` | `ImageViewer` (`DesktopImageViewer`) | `16` | `12` | `42` | `42` | `Top`, `Left` | `HasBorder = False` |
+| `lblHeaderApp` | `Label` (`DesktopLabel`) | `68` | `12` | `420` | `24` | `Top`, `Left` | `Bold = True`, `FontSize = 14` |
+| `lblHeaderInstansi` | `Label` (`DesktopLabel`) | `68` | `36` | `420` | `18` | `Top`, `Left` | `FontSize = 10` |
+| `lblOperatorInfo` | `Label` (`DesktopLabel`) | `560` | `14` | `380` | `22` | `Top`, `Right` | `TextAlign = Right`, `Bold = True` |
+| `lblSyncBadge` | `Label` (`DesktopLabel`) | `560` | `36` | `380` | `18` | `Top`, `Right` | `TextAlign = Right`, `FontSize = 9` |
+| `btnLogout` | `Button` (`DesktopButton`) | `960` | `18` | `120` | `32` | `Top`, `Right` | `Caption = "Keluar"` |
+| `sepHeader` | `Separator` (`DesktopSeparator`) | `0` | `66` | `1100` | `2` | `Top`, `Left`, `Right` | Pemisah header |
+| `lstMenu` | `ListBox` (`DesktopListBox`) | `16` | `80` | `210` | `604` | `Top`, `Left`, `Bottom` | `ColumnCount = 1`, `HasHeader = False` |
+| `ppContent` | `PagePanel` (`DesktopPagePanel`) | `240` | `80` | `844` | `604` | `Top`, `Left`, `Right`, `Bottom` | `PanelCount = 4` (Dashboard, Pembayaran, Pengeluaran, Tutup Kas) |
+
+* **Event `Opening()` pada `MainWindow`:**
   ```xojo
   Self.Maximize
-  Self.Title = LocalDB.GetSetting("singkatan_aplikasi", "SIAAP") + " — " + LocalDB.GetSetting("nama_instansi", "SD Kreatif Cendekia")
+
+  Var shortName As String = LocalDB.GetSetting("singkatan_aplikasi", "SIAAP")
+  Var instansi As String = LocalDB.GetSetting("nama_instansi", "SD Kreatif Cendekia")
+  Self.Title = shortName + " — " + instansi
+  lblHeaderApp.Text = shortName
+  lblHeaderInstansi.Text = instansi
+
+  Var logoPic As Picture = LocalDB.LoadLogoPicture
+  If logoPic <> Nil Then
+    imgHeaderLogo.Image = logoPic
+  End If
+
+  lblOperatorInfo.Text = "Petugas: " + SessionManager.NamaLengkap
+  If SessionManager.IsOfflineMode Then
+    lblSyncBadge.Text = "Mode Offline (SQLite Lokal)"
+  Else
+    lblSyncBadge.Text = "Terhubung ke Server Lokal"
+  End If
+
+  lstMenu.AddRow("Ringkasan Loket")
+  lstMenu.AddRow("Pembayaran Siswa")
+  lstMenu.AddRow("Pengeluaran Kas")
+  lstMenu.AddRow("Tutup Kas Harian")
+  lstMenu.SelectedRowIndex = 0
 
   // Cek apakah server lokal menyimpan installer .exe desktop versi baru (tanpa internet!)
   Var updInfo As Dictionary
@@ -180,4 +253,18 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
       End If
     End If
   End If
+  ```
+
+* **Event `SelectionChanged()` pada `lstMenu`:**
+  ```xojo
+  If Me.SelectedRowIndex >= 0 And Me.SelectedRowIndex < ppContent.PanelCount Then
+    ppContent.SelectedPanelIndex = Me.SelectedRowIndex
+  End If
+  ```
+
+* **Event `Pressed()` pada `btnLogout`:**
+  ```xojo
+  SessionManager.Logout
+  LoginWindow.Show
+  Self.Close
   ```
