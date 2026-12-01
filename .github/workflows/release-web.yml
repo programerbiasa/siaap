@@ -1,0 +1,87 @@
+name: Release Web SIAAP
+
+on:
+  push:
+    tags:
+      - 'web-v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versi rilis Web (mis. 1.0.1, tanpa awalan web-v)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout kode
+        uses: actions/checkout@v4
+
+      - name: Siapkan PHP 8.3 & ekstensi Laravel
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, curl, zip, bcmath, pdo_mysql
+          coverage: none
+
+      - name: Siapkan Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Tentukan nomor versi rilis
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+            TAG="web-v${VERSION}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#web-v}"
+          fi
+          VERSION="${VERSION#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Pasang dependensi PHP produksi (tanpa dev)
+        working-directory: web
+        run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
+
+      - name: Build aset lokal Tailwind & Alpine (Vite)
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Perbarui manifest version.json
+        working-directory: web
+        run: |
+          cat > version.json <<EOF
+          {
+            "version": "${{ steps.ver.outputs.version }}",
+            "channel": "stable",
+            "built_at": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          }
+          EOF
+
+      - name: Kemas paket rilis ZIP siap pasang untuk Raspberry Pi
+        run: |
+          mkdir -p dist
+          cd web
+          zip -r "../dist/siaap-web-v${{ steps.ver.outputs.version }}.zip" . \
+            -x ".env" ".env.*" "config.local.ini" "node_modules/*" "tests/*" "storage/*" "public/uploads/*" "database/*.sqlite" ".git/*" "*.log"
+
+      - name: Terbitkan ke GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: SIAAP Web v${{ steps.ver.outputs.version }}
+          generate_release_notes: true
+          files: dist/siaap-web-v${{ steps.ver.outputs.version }}.zip
