@@ -222,7 +222,7 @@
                         >
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-slate-700 mb-1">PIN Quick-Switch Xojo (4–8 digit)</label>
+                        <label class="block text-xs font-medium text-slate-700 mb-1">PIN Ganti Petugas Cepat (4–8 digit)</label>
                         <input
                             type="password"
                             name="pin"

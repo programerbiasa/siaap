@@ -21,9 +21,9 @@
         <div class="mt-1 text-xs text-slate-500">{{ $stats['siswa_count'] }} siswa aktif tercatat</div>
     </div>
     <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-        <div class="text-xs font-medium text-slate-500">Riwayat Sinkronisasi Xojo</div>
+        <div class="text-xs font-medium text-slate-500">Riwayat Sinkronisasi</div>
         <div class="mt-2 text-2xl font-bold text-slate-900">{{ $stats['sync_count'] }}</div>
-        <div class="mt-1 text-xs text-sky-600">API /api/v1/sync siap menerima data</div>
+        <div class="mt-1 text-xs text-sky-600">Data tersinkronisasi ke server</div>
     </div>
 </div>
 
@@ -58,7 +58,7 @@
         <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
             <div>
                 <h2 class="font-bold text-slate-900">Feed Notifikasi Transaksi (Monitoring Pimpinan)</h2>
-                <p class="text-xs text-slate-500">Memantau otomatis transaksi dari Xojo Desktop &amp; Web setiap 12 detik</p>
+                <p class="text-xs text-slate-500">Memantau otomatis transaksi masuk setiap 12 detik</p>
             </div>
             <span class="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 text-slate-600" x-text="'Cek: ' + lastChecked"></span>
         </div>
@@ -66,7 +66,7 @@
         <div class="divide-y divide-slate-100 max-h-96 overflow-y-auto">
             <template x-if="items.length === 0">
                 <div class="p-8 text-center text-sm text-slate-500">
-                    Belum ada aktivitas transaksi tersinkronisasi. Transaksi yang disimpan di Xojo Desktop akan langsung tampil di sini beserta nama petugas TU pencatatnya.
+                    Belum ada aktivitas transaksi tercatat. Transaksi yang dicatat oleh petugas TU akan langsung tampil di sini.
                 </div>
             </template>
 
@@ -93,7 +93,7 @@
         </div>
     </div>
 
-    {{-- Pejabat Penanda Tangan Aktif & Informasi API Xojo --}}
+    {{-- Pejabat Penanda Tangan Aktif --}}
     <div class="space-y-5">
         <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
             <h2 class="font-bold text-slate-900 mb-3">Penanda Tangan Laporan Aktif</h2>
@@ -116,15 +116,6 @@
                     Kelola di Master User &rarr;
                 </a>
             @endif
-        </div>
-
-        <div class="bg-slate-900 text-slate-100 rounded-2xl p-5 shadow-xs text-xs space-y-2">
-            <div class="font-bold text-sm text-white">Endpoint Koneksi Xojo Desktop</div>
-            <p class="text-slate-400">Masukkan alamat server lokal ini pada menu <strong>Pengaturan Server (Cek Host)</strong> di aplikasi Xojo:</p>
-            <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 font-mono text-emerald-400 break-all">
-                {{ url('/') }}
-            </div>
-            <div class="text-slate-400">Cek Host: <code class="text-sky-400">{{ url('/api/server-status') }}</code></div>
         </div>
     </div>
 </div>

@@ -19,7 +19,7 @@
             <div class="flex-1">
                 <label class="block text-sm font-semibold text-slate-800 mb-1">Unggah Logo Aplikasi &amp; Kop Laporan</label>
                 <input type="file" name="logo" accept=".png,.jpg,.jpeg,.webp,.ico,.gif" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-semibold hover:file:bg-emerald-100">
-                <p class="text-xs text-slate-500 mt-1">Format PNG/JPG/WEBP/ICO/GIF maksimal 2 MB. Versi cache saat ini: v{{ $brandingData['logo_version'] }} (otomatis disinkronkan ke Xojo Desktop).</p>
+                <p class="text-xs text-slate-500 mt-1">Format PNG/JPG/WEBP/ICO/GIF maksimal 2 MB. Versi cache saat ini: v{{ $brandingData['logo_version'] }} (otomatis diperbarui di seluruh perangkat).</p>
             </div>
         </div>
 

@@ -1,13 +1,13 @@
 @extends('layouts.app')
 
 @section('title', 'Cek Update Sistem')
-@section('header', 'Cek Update GitHub & Mirror Installer Xojo')
+@section('header', 'Cek Update Sistem & Aplikasi Desktop')
 
 @section('content')
 <div class="rounded-2xl bg-sky-50 border border-sky-200 px-5 py-4 text-sm text-sky-900">
-    <div class="font-bold">Arsitektur Pembaruan Terpusat (Xojo Desktop 100% Offline-LAN)</div>
+    <div class="font-bold">Pembaruan Terpusat via Server Lokal</div>
     <p class="text-xs text-sky-800 mt-1">
-        Hanya <strong>Web Admin</strong> yang menghubungi GitHub saat tombol Cek Update dijalankan. Jika ada pembaruan Web, server langsung menerapkan paket rilis Web; dan jika ditemukan installer <code>.exe</code> Xojo Desktop (<strong>Inno Setup</strong>), server mengunduh dan menyimpannya secara lokal agar laptop kasir TU cukup mengunduh installer dari server LAN tanpa perlu koneksi internet.
+        Hanya <strong>Web Admin</strong> yang menghubungi GitHub saat Cek Update dijalankan. Jika ada pembaruan Web, server langsung menerapkannya; jika ada installer <code>.exe</code> Aplikasi Desktop, server menyimpannya secara lokal agar PC Admin TU cukup memperbarui dari jaringan lokal tanpa internet.
     </p>
 </div>
 
@@ -16,7 +16,7 @@
     <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
         <div>
             <h2 class="font-bold text-slate-900">Sumber Rilis GitHub</h2>
-            <p class="text-xs text-slate-500 mt-0.5">Atur repositori GitHub Releases untuk paket Web (.zip) &amp; Installer Xojo (.exe).</p>
+            <p class="text-xs text-slate-500 mt-0.5">Atur repositori GitHub Releases untuk paket Web (.zip) &amp; Installer Aplikasi Desktop (.exe).</p>
         </div>
 
         <form method="POST" action="{{ route('master.updates.config') }}" class="space-y-3 text-sm">
@@ -75,7 +75,7 @@
                 </button>
             </form>
 
-            <form method="POST" action="{{ route('master.updates.check') }}" onsubmit="return confirm('Cek GitHub lalu langsung perbarui Web (jika ada) dan simpan installer .exe Xojo ke server lokal?')">
+            <form method="POST" action="{{ route('master.updates.check') }}" onsubmit="return confirm('Cek GitHub lalu langsung perbarui Web (jika ada) dan simpan installer .exe Desktop ke server lokal?')">
                 @csrf
                 <input type="hidden" name="auto_sync" value="1">
                 <button type="submit" class="w-full py-2.5 px-4 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold cursor-pointer">
@@ -146,13 +146,13 @@
             @endif
         </div>
 
-        {{-- Kartu 2: Mirror Installer Desktop Xojo (.exe Inno Setup) --}}
+        {{-- Kartu 2: Mirror Installer Aplikasi Desktop (.exe) --}}
         <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
             <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <div>
-                    <h2 class="font-bold text-slate-900">2. Installer Xojo Desktop (<code>.exe</code> Inno Setup — Mirror Server Lokal)</h2>
+                    <h2 class="font-bold text-slate-900">2. Installer Aplikasi Desktop (<code>.exe</code>)</h2>
                     <p class="text-xs text-slate-500">
-                        Xojo Desktop di PC TU hanya memeriksa &amp; mengunduh dari server lokal ini, tidak pernah online ke GitHub.
+                        Aplikasi Desktop di PC TU hanya memperbarui dari file installer lokal yang tersimpan di server ini.
                     </p>
                 </div>
                 @if($localDesktop['available'])
@@ -183,13 +183,10 @@
                         <a href="{{ url('/api/v1/desktop/download') }}" class="inline-block px-3.5 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800">
                             Unduh Installer Lokal (.exe)
                         </a>
-                        <span class="text-[11px] text-slate-500">
-                            Endpoint Cek Xojo: <code>{{ url('/api/v1/desktop/latest') }}</code>
-                        </span>
                     </div>
                 @else
                     <div class="text-slate-500">
-                        Belum ada file installer <code>.exe</code> di server lokal. Setelah cek GitHub menemukan aset <code>.exe</code>, unduh ke sini agar laptop Admin TU bisa memperbarui Xojo via LAN.
+                        Belum ada file installer <code>.exe</code> di server lokal. Setelah cek GitHub menemukan aset <code>.exe</code>, unduh ke sini agar PC Admin TU bisa memperbarui Aplikasi Desktop lewat jaringan lokal.
                     </div>
                 @endif
             </div>
