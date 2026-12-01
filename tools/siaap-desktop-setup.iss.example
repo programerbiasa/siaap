@@ -1,0 +1,45 @@
+; Contoh Template Skrip Inno Setup (.iss) untuk Xojo Desktop Build SIAAP
+; Kompilasi dengan Inno Setup Compiler agar menghasilkan installer .exe
+; untuk diunggah ke GitHub Releases (tag: desktop-vX.Y.Z).
+;
+; Saat Web Admin mengunduh file .exe ini ke server Raspberry Pi, Xojo Desktop
+; mengunduh .exe dari LAN lalu menjalankannya dengan argumen /SILENT /CLOSEAPPLICATIONS.
+
+#define MyAppName "SIAAP Desktop"
+#define MyAppVersion "1.0.0"
+#define MyAppPublisher "SD Kreatif Cendekia"
+#define MyAppExeName "SIAAP Desktop.exe"
+; Arahkan ke folder hasil Build Xojo Windows 64-bit
+#define XojoBuildDir "..\desktop-xojo\Builds - SIAAP\Windows 64 bit\SIAAP Desktop"
+
+[Setup]
+AppId={{8F2A91D4-4F6B-4C7D-9B3C-1E2F3A4B5C6D}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+DefaultDirName={localappdata}\Programs\SIAAP-Desktop
+DefaultGroupName={#MyAppName}
+PrivilegesRequired=lowest
+OutputDir=..\dist
+OutputBaseFilename=SIAAP-Desktop-Setup-v{#MyAppVersion}
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+RestartApplications=yes
+
+[Languages]
+Name: "indonesian"; MessagesFile: "compiler:Languages\Indonesian.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "Buat pintasan di Desktop"; GroupDescription: "Pintasan Tambahan:"
+
+[Files]
+Source: "{#XojoBuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "Jalankan {#MyAppName}"; Flags: nowait postinstall skipifsilent

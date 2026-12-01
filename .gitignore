@@ -1,0 +1,35 @@
+# SIAAP (SD Kreatif Cendekia) .gitignore
+
+# Konfigurasi Lokal / Override Dev Jarak Jauh (jangan pernah ikut ke server produksi)
+config.local.ini
+config/database.local.php
+*.env
+.env.*
+
+# Backups & Ekspor Sensitif
+backups/*.sql
+backups/*.zip
+backups/*.tar.gz
+uploads/*
+!uploads/.gitkeep
+
+# Editor & OS Files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+ehthumbs.db
+
+# Logs & Temporary Files
+*.log
+tmp/
+temp/
+dist/
+web/database/*.sqlite
+web/storage/app/desktop-updates/
+web/storage/app/web-updates/
+web/public/uploads/*
+!web/public/uploads/.gitkeep

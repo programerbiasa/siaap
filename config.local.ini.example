@@ -1,0 +1,9 @@
+; Salin file ini menjadi config.local.ini (sudah masuk .gitignore)
+; Hanya untuk override koneksi database di komputer developer lokal.
+
+[DATABASE]
+db_host=127.0.0.1
+db_port=3306
+db_user=root
+db_password=ISI_PASSWORD_DB_LOKAL
+db_name=siaap_db
