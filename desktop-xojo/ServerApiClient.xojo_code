@@ -3,7 +3,7 @@ Protected Module ServerApiClient
 	#tag Method, Flags = &h0
 		Public Function NormalizeUrl(rawUrl As String) As String
 		  Var u As String = rawUrl.Trim
-		  If u = "" Then Return "http://192.168.1.254/siaap"
+		  If u = "" Then Return "http://192.168.1.254:717"
 		  If Not u.BeginsWith("http://") And Not u.BeginsWith("https://") Then
 		    u = "http://" + u
 		  End If
@@ -16,7 +16,7 @@ Protected Module ServerApiClient
 
 	#tag Method, Flags = &h0
 		Public Function GetBaseUrl() As String
-		  Return NormalizeUrl(LocalDB.GetState("server_url", "http://192.168.1.254/siaap"))
+		  Return NormalizeUrl(LocalDB.GetState("server_url", "http://192.168.1.254:717"))
 		End Function
 	#tag EndMethod
 
@@ -69,11 +69,10 @@ Protected Module ServerApiClient
 
 	#tag Method, Flags = &h0
 		Public Function CheckHost(targetUrl As String, ByRef statusMessage As String, ByRef isDbOnline As Boolean) As Boolean
-		  // Uji koneksi ke server SIAAP lokal (LAN / localhost) dan langsung simpan branding + logo ke SQLite
+		  // Uji koneksi ke server SIAAP lokal (Raspberry Pi 192.168.1.254:717 / localhost:717) dan simpan branding + logo (termasuk GIF) ke SQLite
 		  isDbOnline = False
 		  Var baseUrl As String = NormalizeUrl(targetUrl)
 
-		  // 1. Cek cepat port TCP (maks 1.5 detik) agar UI tidak macet saat listrik/WiFi padam
 		  If Not CheckPortFast(baseUrl, 1.5) Then
 		    statusMessage = "Server tidak terjangkau (" + baseUrl + "). Mode Offline aktif."
 		    Return False
@@ -102,7 +101,6 @@ Protected Module ServerApiClient
 		      isDbOnline = LocalDB.JsonBool(dbDict, "online", False)
 		    End If
 
-		    // Simpan branding & unduh logo ke SQLite lokal agar tersedia saat offline
 		    If parsed.HasKey("branding") And parsed.Value("branding") IsA Dictionary Then
 		      Var brandDict As Dictionary = parsed.Value("branding")
 		      LocalDB.SaveBranding(brandDict)
@@ -126,13 +124,13 @@ Protected Module ServerApiClient
 
 	#tag Method, Flags = &h0
 		Public Sub SyncLogoIfNeeded(brandDict As Dictionary)
-		  // Unduh logo hanya jika logo_url tersedia dan versinya berbeda dari cache SQLite
+		  // Unduh logo (PNG / JPG / WEBP / GIF bergerak) ke SQLite jika versinya berubah
 		  If brandDict = Nil Then Return
 		  Var logoUrl As String = LocalDB.JsonStr(brandDict, "logo_url", "").Trim
 		  Var remoteVer As String = LocalDB.JsonStr(brandDict, "logo_version", "1").Trim
 		  If logoUrl = "" Then Return
 
-		  If LocalDB.GetCachedLogoVersion = remoteVer And LocalDB.LoadLogoPicture <> Nil Then
+		  If LocalDB.GetCachedLogoVersion = remoteVer And LocalDB.HasCachedLogo Then
 		    Return
 		  End If
 
@@ -141,7 +139,8 @@ Protected Module ServerApiClient
 		    Var imgData As String = conn.SendSync("GET", logoUrl, 5)
 		    If conn.HTTPStatusCode = 200 And imgData.Bytes > 0 Then
 		      Var mb As MemoryBlock = imgData
-		      LocalDB.SaveLogoBlob(mb, remoteVer)
+		      Var mime As String = LocalDB.DetectLogoMime(mb)
+		      LocalDB.SaveLogoBlob(mb, remoteVer, mime)
 		    End If
 		  Catch err As RuntimeException
 		    // Abaikan jika gagal unduh logo; gunakan cache lokal sebelumnya
@@ -151,7 +150,6 @@ Protected Module ServerApiClient
 
 	#tag Method, Flags = &h0
 		Public Function LoginOnline(username As String, password As String, ByRef errMsg As String, ByRef isNetworkError As Boolean) As Dictionary
-		  // Autentikasi ke server SIAAP lokal (POST /api/v1/auth/login)
 		  isNetworkError = False
 		  errMsg = ""
 		  Var baseUrl As String = GetBaseUrl
@@ -191,7 +189,8 @@ Protected Module ServerApiClient
 		        SyncLogoIfNeeded(brandDict)
 		      End If
 
-		      // Tarik seluruh master data terbaru ke SQLite lokal
+		      // Kirim antrean offline yang belum terkirim lebih dulu, lalu tarik master & tagihan terbaru
+		      Call PushOutbox(token)
 		      Call PullMasterData(token)
 
 		      Return parsed
@@ -213,10 +212,11 @@ Protected Module ServerApiClient
 
 	#tag Method, Flags = &h0
 		Public Function PullMasterData(bearerToken As String = "") As Boolean
-		  // Tarik seluruh pengaturan, branding, user, rekening, jenis transaksi, tahun ajaran ke SQLite lokal
+		  // Tarik seluruh pengaturan, branding, siswa (Alumni TK), jenis pembayaran (potongan), & tagihan SPP ke SQLite lokal
 		  Var token As String = bearerToken
 		  If token = "" Then token = LocalDB.GetState("active_token", "")
 		  If token = "" Then Return False
+		  If Not CheckPortFast(GetBaseUrl, 1.5) Then Return False
 
 		  Var endpoint As String = GetBaseUrl + "/api/v1/sync/pull"
 		  Var conn As New URLConnection
@@ -247,6 +247,85 @@ Protected Module ServerApiClient
 		  Catch err As RuntimeException
 		    Return False
 		  End Try
+		End Function
+	#tag EndMethod
+
+	#tag Method, Flags = &h0
+		Public Function PushOutbox(bearerToken As String = "") As Integer
+		  // Kirim antrean pembayaran/cicilan dari sync_outbox ke POST /api/v1/sync/push secara idempotent
+		  If Not LocalDB.Connect Then Return 0
+		  Var token As String = bearerToken
+		  If token = "" Then token = LocalDB.GetState("active_token", "")
+		  If token = "" Then Return 0
+
+		  Var baseUrl As String = GetBaseUrl
+		  If Not CheckPortFast(baseUrl, 1.5) Then Return 0
+
+		  Var items() As Variant
+		  Try
+		    Var rs As RowSet = LocalDB.DB.SelectSQL("SELECT idempotency_key, entity_type, entity_uuid, payload_json, operator_name, created_at FROM sync_outbox WHERE status = 'PENDING' ORDER BY id ASC LIMIT 25")
+		    If rs <> Nil Then
+		      While Not rs.AfterLastRow
+		        Var itemDict As New Dictionary
+		        itemDict.Value("idempotency_key") = rs.Column("idempotency_key").StringValue
+		        itemDict.Value("entity_type") = rs.Column("entity_type").StringValue
+		        itemDict.Value("entity_uuid") = rs.Column("entity_uuid").StringValue
+		        itemDict.Value("operator_name") = rs.Column("operator_name").StringValue
+		        itemDict.Value("client_created_at") = rs.Column("created_at").StringValue
+
+		        Var pVar As Variant = ParseJSON(rs.Column("payload_json").StringValue)
+		        If pVar IsA Dictionary Then
+		          itemDict.Value("payload") = pVar
+		        Else
+		          itemDict.Value("payload") = New Dictionary
+		        End If
+		        items.Add(itemDict)
+		        rs.MoveToNextRow
+		      Wend
+		      rs.Close
+		    End If
+		  Catch err As RuntimeException
+		    Return 0
+		  End Try
+
+		  If items.LastIndex < 0 Then Return 0
+
+		  Var reqBody As New Dictionary
+		  reqBody.Value("device_code") = LocalDB.GetState("device_code", "TU-PC1")
+		  reqBody.Value("source_channel") = If(SessionManager.IsOfflineMode, "XOJO_OFFLINE_SYNC", "XOJO_ONLINE")
+		  reqBody.Value("items") = items
+
+		  Var conn As New URLConnection
+		  conn.RequestHeader("Accept") = "application/json"
+		  conn.RequestHeader("Authorization") = "Bearer " + token
+		  conn.SetRequestContent(GenerateJSON(reqBody), "application/json")
+
+		  Var syncedCount As Integer = 0
+		  Try
+		    Var raw As String = conn.SendSync("POST", baseUrl + "/api/v1/sync/push", 8)
+		    If conn.HTTPStatusCode <> 200 Then Return 0
+
+		    Var parsedVar As Variant = ParseJSON(raw)
+		    If Not (parsedVar IsA Dictionary) Then Return 0
+		    Var parsed As Dictionary = parsedVar
+
+		    Var results() As Variant = LocalDB.JsonArray(parsed, "results")
+		    For Each resVar As Variant In results
+		      If resVar IsA Dictionary Then
+		        Var r As Dictionary = resVar
+		        Var key As String = LocalDB.JsonStr(r, "idempotency_key", "")
+		        Var st As String = LocalDB.JsonStr(r, "status", "")
+		        If key <> "" And (st = "SYNCED" Or st = "DUPLICATE_IGNORED") Then
+		          LocalDB.DB.ExecuteSQL("UPDATE sync_outbox SET status = 'SYNCED', synced_at = datetime('now', 'localtime') WHERE idempotency_key = ?", key)
+		          syncedCount = syncedCount + 1
+		        End If
+		      End If
+		    Next
+		  Catch err As RuntimeException
+		    Return syncedCount
+		  End Try
+
+		  Return syncedCount
 		End Function
 	#tag EndMethod
 End Module

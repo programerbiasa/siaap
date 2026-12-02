@@ -1,5 +1,14 @@
 #tag Module
 Protected Module UITheme
+	#tag Constant, Name = BgWindowHex, Type = String, Dynamic = False, Default = \"#F8FAFC", Scope = Public
+	#tag EndConstant
+
+	#tag Constant, Name = BgCardHex, Type = String, Dynamic = False, Default = \"#FFFFFF", Scope = Public
+	#tag EndConstant
+
+	#tag Constant, Name = BgHeaderDarkHex, Type = String, Dynamic = False, Default = \"#0F172A", Scope = Public
+	#tag EndConstant
+
 	#tag Method, Flags = &h0
 		Public Function BgWindow() As Color
 		  // Latar jendela bersih (Slate-50)
@@ -16,7 +25,7 @@ Protected Module UITheme
 
 	#tag Method, Flags = &h0
 		Public Function BgHeaderDark() As Color
-		  // Header / sidebar gelap (Slate-900)
+		  // Header gelap (Slate-900)
 		  Return Color.RGB(15, 23, 42)
 		End Function
 	#tag EndMethod
@@ -57,21 +66,21 @@ Protected Module UITheme
 
 	#tag Method, Flags = &h0
 		Public Function StatusOnline() As Color
-		  // Hijau sukses / server terhubung (Green-600)
+		  // Hijau sukses / server terhubung / LUNAS (Green-600)
 		  Return Color.RGB(22, 163, 74)
 		End Function
 	#tag EndMethod
 
 	#tag Method, Flags = &h0
 		Public Function StatusOffline() As Color
-		  // Oranye mode offline / antrean sync (Amber-600)
+		  // Oranye mode offline / CICILAN (Amber-600)
 		  Return Color.RGB(217, 119, 6)
 		End Function
 	#tag EndMethod
 
 	#tag Method, Flags = &h0
 		Public Function StatusError() As Color
-		  // Merah gagal / peringatan over-budget (Red-600)
+		  // Merah gagal / BELUM BAYAR (Red-600)
 		  Return Color.RGB(220, 38, 38)
 		End Function
 	#tag EndMethod
