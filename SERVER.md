@@ -27,18 +27,16 @@ Dokumen ini mencatat spesifikasi dan pola konfigurasi server yang diambil dari p
 > 3. **Koneksi Database di Server Raspberry Pi Memakai `127.0.0.1`:** Karena PHP dan MariaDB berjalan di mesin Raspberry Pi yang sama, backend di server selalu memprioritaskan `127.0.0.1` / `localhost`.
 > 4. **Pisahkan Konfigurasi Dev Lokal (`.gitignore`):** Jika saat pengembangan dari PC developer memakai host berbeda, simpan hanya di file override lokal (`.env` / `config.local.ini` yang masuk `.gitignore`) agar tidak pernah ikut ter-deploy ke server SD Cendekia.
 
-## 2. Stack Aplikasi & Database Terpilih (Keputusan: Opsi 1 — Laravel Full-Stack)
-- **Backend & Full-Stack Framework:** **Laravel (kompatibel PHP 8.4 terpasang di server)** dengan arsitektur server mengacu pada infrastruktur **Raspberry Pi `QiOS`** (Apache2 + PHP + MariaDB di mesin yang sama, tanpa Node.js daemon di produksi).
-- **Frontend Stack:** **Blade + Tailwind CSS + Alpine.js** *(lebih ringan dan bebas masalah routing subfolder `/siaap/` dibanding Livewire di server RAM 905 MiB; aset CSS/JS/ikon/chart di-build via Vite pada PC developer lalu di-bundle lokal)*.
-- **Database Server:** MySQL / MariaDB pada port `3306` dengan database **`siaap_db`**.
-- **Paket Ekspor & Jadwal Otomatis (Rekomendasi Ekosistem Laravel):**
-  - PDF Laporan RKAS & Kuitansi: `barryvdh/laravel-dompdf` (atau setara)
-  - Excel RKAS & Template Impor/Ekspor (`.xlsx` berformat rapi, tanpa CSV): `maatwebsite/excel` (`phpoffice/phpspreadsheet` — didukung penuh oleh ekstensi `zip`, `xml`, `gd` PHP 8.4 di server).
-  - Auto-billing SPP tanggal 1 & pengingat H-3/H+1: Laravel Task Scheduler (`schedule:run` via cron server).
-- **Koneksi Produksi vs Dev Jarak Jauh:**
-  - Produksi di Raspberry Pi memakai `DB_HOST=127.0.0.1`, `DB_PORT=3306`, `DB_DATABASE=siaap_db` di file `.env` server (tidak masuk Git).
-  - Untuk Laravel di subfolder `/siaap/`, pastikan konfigurasi web server (`Alias` ke folder `/data/siaap/public/`) dan `APP_URL`/asset/route tetap dinamis mengikuti host request masuk (tidak pernah hardcode IP tertentu).
-  - *Catatan:* Starter PHP Native awal di workspace (`index.php`, `config/`, `api/`) merupakan fondasi awal koneksi sebelum di-inisialisasi menjadi proyek Laravel penuh.
+## 2. Stack Aplikasi & Database Terpilih (Keputusan Final: 100% Rust Native Binary)
+- **Backend & Full-Stack Server:** **Rust (`Axum 0.8` + `Tokio` + `SQLx 0.8` MySQL/MariaDB + `Tera` SSR)** — dikompilasi menjadi 1 binary native `siaap-server` (~15–25 MiB RAM, respons ~1–5 ms, nol overhead interpreter PHP/Node.js/Composer di Raspberry Pi 3B+).
+- **Frontend Stack:** **Tera SSR + Tailwind CSS + Alpine.js** (100% aset lokal di `server/static/assets/app.css` & `app.js`, tanpa CDN eksternal dan tanpa Node.js daemon di produksi).
+- **Database Server:** MySQL / MariaDB pada port `3306` dengan database **`siaap_db`** (35 tabel).
+- **Ekspor & Impor Laporan Native Rust:**
+  - Excel RKAS & Data Siswa (`.xlsx` berformat rapi, tanpa CSV): **`rust_xlsxwriter`** (ekspor kop surat + logo + `Rp #,##0` + `=SUM(...)` + *freeze pane* + blok tanda tangan dinamis) dan **`calamine`** (impor `.xlsx` massal).
+  - PDF / Cetak Resmi RKAS: Template HTML Print-Ready A4/F4 (`@page`, kop resmi, tabel grid presisi, tanda tangan Kepsek/Ketua Yayasan) siap *Print to PDF* instan di browser maupun cetak langsung.
+- **Koneksi Produksi vs Dev Lokal:**
+  - Produksi di Raspberry Pi memakai `DATABASE_URL=mysql://<user>:<pass>@127.0.0.1:3306/siaap_db`, `APP_BIND=127.0.0.1:8088`, dan `APP_BASE_PATH=/siaap` di file `.env` server (masuk `.gitignore`, tidak pernah masuk Git).
+  - Apache2 di Raspberry Pi cukup mem-proxy `/siaap/` → `http://127.0.0.1:8088/siaap/` (`ProxyPass` / `ProxyPassReverse`), sehingga root `http://<ipserver>/` (`QiOS`) tetap utuh 100%.
 
 ## 3. Prinsip Teknis Wajib (Apapun Stack Pilihannya)
 Aturan ini **wajib** dipenuhi pada setiap fase pengembangan SIAAP:
@@ -56,11 +54,11 @@ Aturan ini **wajib** dipenuhi pada setiap fase pengembangan SIAAP:
 ## 5. Konfigurasi Khusus Aplikasi SIAAP & Strategi Deploy di SSD (`/data`)
 - **Database:** `siaap_db` (otomatis tersimpan di SSD `/data/mysql/`, terpisah dari `kios_db` dan `pos_assalam`).
 - **Posisi Folder di SSD (Aman & Terisolasi dari Root QiOS):**
-  - Simpan kode Laravel SIAAP di **`/data/siaap/`** (di luar `/var/www/html` agar `.env`, `storage/`, dan `vendor/` tidak pernah terbuka ke publik).
+  - Simpan binary & aset Rust SIAAP di **`/data/siaap/`** (`siaap-server`, `templates/`, `static/`, `data/`, `.env` — dijalankan sebagai service `systemd` `siaap.service` di `127.0.0.1:8088`).
   - Simpan arsip backup harian `siaap_db` (`.sql.gz`) dan salinan lampiran di **`/data/backups/siaap/`** (serta siapkan salinan ke PC Bendahara/TU secara berkala).
 - **Konfigurasi Apache untuk `/siaap/`:**
-  - Aktifkan `a2enmod rewrite` dan tambahkan `Alias /siaap /data/siaap/public` (di `000-default.conf` & `default-ssl.conf`) dengan `<Directory /data/siaap/public>` memakai `AllowOverride All`, sehingga root `http://<ipserver>/` (`QiOS`) tetap utuh dan `http://<ipserver>/siaap/` melayani Laravel dengan aman.
+  - Aktifkan `a2enmod proxy proxy_http` dan tambahkan `ProxyPass /siaap http://127.0.0.1:8088/siaap` & `ProxyPassReverse /siaap http://127.0.0.1:8088/siaap` (dengan `ProxyPreserveHost On`), sehingga root `http://<ipserver>/` (`QiOS`) tetap utuh dan `http://<ipserver>/siaap/` dilayani langsung oleh `siaap-server` Rust.
 - **Optimasi RAM `905 MiB` (Pi 3B+):**
-  - Jalankan `composer install --no-dev --optimize-autoloader` dan `npm run build` di PC developer sebelum upload/deploy.
-  - Di server, aktifkan `php artisan config:cache`, `route:cache`, dan `view:cache`; hindari proses latar belakang berat (seperti Docker/WAHA lokal atau Node daemon) di Pi ini.
-- **Template Lokal Sebelum Migrasi Laravel:** [config.ini](./config.ini) dan [config.local.ini.example](./config.local.ini.example) menyimpan parameter koneksi `siaap_db` dan `/siaap/` sebagai acuan penyusunan `.env` Laravel nantinya.
+  - Build binary Linux ARM64 (`aarch64-unknown-linux-gnu`) dilakukan otomatis di GitHub Actions (`.github/workflows/release-web.yml`) dan dirilis sebagai `.tar.gz` — Raspberry Pi tidak perlu compiler Rust/Node/PHP.
+  - Konsumsi RAM runtime `siaap-server` hanya `~15–25 MiB` dengan latensi milidetik.
+- **Template Konfigurasi:** [server/.env.example](./server/.env.example) menyimpan contoh variabel lingkungan produksi/lokal tanpa kredensial sensitif.

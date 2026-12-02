@@ -1,0 +1,124 @@
+{% extends "layout.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block header %}Dashboard &amp; Pemantauan Aktivitas{% endblock %}
+
+{% block content %}
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+        <div class="text-xs font-medium text-slate-500">Saldo Awal Kas &amp; Bank</div>
+        <div class="mt-2 text-2xl font-bold text-slate-900">{{ saldo_awal_sum | rupiah }}</div>
+        <div class="mt-1 text-xs text-emerald-600">{{ rekening_count }} rekening aktif</div>
+    </div>
+    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+        <div class="text-xs font-medium text-slate-500">Master Jenis &amp; COA</div>
+        <div class="mt-2 text-2xl font-bold text-slate-900">{{ jenis_count }}</div>
+        <div class="mt-1 text-xs text-slate-500">{{ coa_count }} akun COA aktif</div>
+    </div>
+    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+        <div class="text-xs font-medium text-slate-500">Siswa Aktif &amp; Pengguna</div>
+        <div class="mt-2 text-2xl font-bold text-slate-900">{{ siswa_count }}</div>
+        <div class="mt-1 text-xs text-slate-500">{{ users_active }} akun pengguna aktif</div>
+    </div>
+    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+        <div class="text-xs font-medium text-slate-500">Riwayat Sinkronisasi</div>
+        <div class="mt-2 text-2xl font-bold text-slate-900">{{ sync_count }}</div>
+        <div class="mt-1 text-xs text-sky-600">Data tersinkronisasi ke server</div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+    <div
+        class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
+        x-data="{
+            items: {{ notifications_json | safe }},
+            latestId: {{ latest_notif_id }},
+            lastChecked: 'Baru saja',
+            formatRupiah(val) {
+                return 'Rp ' + Number(val || 0).toLocaleString('id-ID');
+            },
+            async poll() {
+                try {
+                    const res = await fetch('{{ base_path }}/api/v1/notifications/feed?after_id=' + this.latestId);
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    if (data.items && data.items.length > 0) {
+                        this.items = [...data.items, ...this.items].slice(0, 30);
+                        this.latestId = data.latest_id;
+                    }
+                    this.lastChecked = new Date().toLocaleTimeString('id-ID');
+                } catch (e) {}
+            },
+            init() {
+                setInterval(() => this.poll(), 12000);
+            }
+        }"
+    >
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div>
+                <h2 class="font-bold text-slate-900">Feed Notifikasi Transaksi (Monitoring Pimpinan)</h2>
+                <p class="text-xs text-slate-500">Memantau otomatis transaksi masuk setiap 12 detik</p>
+            </div>
+            <span class="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 text-slate-600" x-text="'Cek: ' + lastChecked"></span>
+        </div>
+
+        <div class="divide-y divide-slate-100 max-h-96 overflow-y-auto">
+            <template x-if="items.length === 0">
+                <div class="p-8 text-center text-sm text-slate-500">
+                    Belum ada aktivitas transaksi tercatat. Transaksi yang dicatat oleh petugas TU akan langsung tampil di sini.
+                </div>
+            </template>
+
+            <template x-for="item in items" :key="item.id">
+                <div class="px-5 py-3.5 hover:bg-slate-50 flex items-start justify-between gap-4">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800" x-text="item.tipe_aktivitas"></span>
+                            <span class="font-semibold text-sm text-slate-900 truncate" x-text="item.judul"></span>
+                        </div>
+                        <p class="text-xs text-slate-600 mt-1" x-text="item.ringkasan"></p>
+                        <div class="text-[11px] text-slate-400 mt-1">
+                            Dicatat oleh <strong class="text-slate-600" x-text="item.operator_name"></strong>
+                            · <span x-text="item.occurred_at"></span>
+                        </div>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <div class="text-sm font-bold text-slate-900" x-text="formatRupiah(item.nominal)"></div>
+                        <div class="text-[11px] text-slate-500" x-text="item.rekening_nama || '-'"></div>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+
+    <div class="space-y-5">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+            <h2 class="font-bold text-slate-900 mb-3">Penanda Tangan Laporan Aktif</h2>
+            <div class="space-y-3 text-sm">
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div class="text-xs text-slate-500">Kepala Sekolah</div>
+                    {% if kepsek %}
+                        <div class="font-semibold text-slate-900 mt-0.5">{{ kepsek.nama_lengkap }}</div>
+                        <div class="text-xs text-slate-500">{{ kepsek.jabatan | default(value="Kepala Sekolah") }}{% if kepsek.nip_niy %} · {{ kepsek.nip_niy }}{% endif %}</div>
+                    {% else %}
+                        <div class="text-xs text-amber-700 mt-1">Belum diatur di Master User.</div>
+                    {% endif %}
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div class="text-xs text-slate-500">Ketua Yayasan</div>
+                    {% if ketua_yayasan %}
+                        <div class="font-semibold text-slate-900 mt-0.5">{{ ketua_yayasan.nama_lengkap }}</div>
+                        <div class="text-xs text-slate-500">{{ ketua_yayasan.jabatan | default(value="Ketua Yayasan") }}{% if ketua_yayasan.nip_niy %} · {{ ketua_yayasan.nip_niy }}{% endif %}</div>
+                    {% else %}
+                        <div class="text-xs text-amber-700 mt-1">Belum diatur di Master User.</div>
+                    {% endif %}
+                </div>
+            </div>
+            {% if is_operator %}
+                <a href="{{ base_path }}/master/users" class="mt-3 inline-block text-xs font-semibold text-emerald-700 hover:underline">
+                    Kelola di Master User &rarr;
+                </a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

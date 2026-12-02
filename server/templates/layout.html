@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="id" class="h-full bg-slate-50">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Dashboard{% endblock %} — {{ branding.display_name }}</title>
+    {% if branding.logo_url %}
+        <link rel="icon" href="{{ branding.logo_url }}">
+    {% endif %}
+    <link rel="stylesheet" href="{{ base_path }}/assets/app.css">
+    <script defer src="{{ base_path }}/assets/app.js"></script>
+</head>
+<body class="min-h-full flex flex-col text-slate-800 antialiased" x-data="{ mobileMenuOpen: false }">
+    <header class="sticky top-0 z-40 bg-slate-900 text-slate-100 shadow-sm border-b border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6">
+            <div class="flex items-center justify-between h-16 gap-4">
+                <a href="{{ base_path }}/dashboard" class="flex items-center gap-3 shrink-0">
+                    {% if branding.logo_url %}
+                        <img src="{{ branding.logo_url }}" alt="Logo" class="h-9 w-9 rounded-lg object-contain bg-white/10 p-1">
+                    {% else %}
+                        <div class="h-9 w-9 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-white text-sm">
+                            {{ branding.short_name | slice(end=2) | upper }}
+                        </div>
+                    {% endif %}
+                    <div class="leading-tight">
+                        <div class="font-bold text-base tracking-tight text-white">{{ branding.short_name }}</div>
+                        <div class="text-[11px] text-slate-400 hidden sm:block">{{ branding.instansi }}</div>
+                    </div>
+                </a>
+
+                <nav class="hidden lg:flex items-center gap-1 text-sm">
+                    <a href="{{ base_path }}/dashboard"
+                       class="px-3.5 py-2 rounded-lg font-medium transition {% if active_nav == 'dashboard' %}bg-emerald-600 text-white{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}">
+                        Dashboard
+                    </a>
+
+                    {% if is_operator %}
+                        <div class="relative" x-data="{ openMaster: false }" @click.away="openMaster = false">
+                            <button type="button" @click="openMaster = !openMaster"
+                                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-medium transition cursor-pointer {% if active_nav == 'branding' or active_nav == 'users' or active_nav == 'rekening' or active_nav == 'jenis' or active_nav == 'akademik' or active_nav == 'siswa' or active_nav == 'coa' %}bg-emerald-600 text-white{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}">
+                                <span>Master Data</span>
+                                <span class="text-[10px]">▾</span>
+                            </button>
+                            <div x-show="openMaster" x-cloak class="absolute left-0 mt-2 w-64 rounded-xl bg-white text-slate-800 shadow-xl border border-slate-200 py-1.5 z-50">
+                                <a href="{{ base_path }}/master/branding" class="block px-4 py-2 text-sm hover:bg-slate-50 {% if active_nav == 'branding' %}font-semibold text-emerald-700 bg-emerald-50/70{% endif %}">Identitas &amp; Logo</a>
+                                <a href="{{ base_path }}/master/users" class="block px-4 py-2 text-sm hover:bg-slate-50 {% if active_nav == 'users' %}font-semibold text-emerald-700 bg-emerald-50/70{% endif %}">Master User &amp; Pejabat</a>
+                                <a href="{{ base_path }}/master/akademik" class="block px-4 py-2 text-sm hover:bg-slate-50 {% if active_nav == 'akademik' %}font-semibold text-emerald-700 bg-emerald-50/70{% endif %}">Tahun Ajaran, Kelas, &amp; Kategori</a>
+                                <a href="{{ base_path }}/master/siswa" class="block px-4 py-2 text-sm hover:bg-slate-50 {% if active_nav == 'siswa' %}font-semibold text-emerald-700 bg-emerald-50/70{% endif %}">Master Data Siswa</a>
+                                <a href="{{ base_path }}/master/coa" class="block px-4 py-2 text-sm hover:bg-slate-50 {% if active_nav == 'coa' %}font-semibold text-emerald-700 bg-emerald-50/70{% endif %}">Master COA &amp; Pagu RKAS</a>
+                                <a href="{{ base_path }}/master/rekening" class="block px-4 py-2 text-sm hover:bg-slate-50 {% if active_nav == 'rekening' %}font-semibold text-emerald-700 bg-emerald-50/70{% endif %}">Rekening Kas &amp; Bank</a>
+                                <a href="{{ base_path }}/master/jenis-transaksi" class="block px-4 py-2 text-sm hover:bg-slate-50 {% if active_nav == 'jenis' %}font-semibold text-emerald-700 bg-emerald-50/70{% endif %}">Master Jenis Transaksi</a>
+                            </div>
+                        </div>
+                    {% endif %}
+
+                    <div class="relative" x-data="{ openLap: false }" @click.away="openLap = false">
+                        <button type="button" @click="openLap = !openLap"
+                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-medium transition cursor-pointer {% if active_nav == 'laporan' %}bg-emerald-600 text-white{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}">
+                            <span>Laporan</span>
+                            <span class="text-[10px]">▾</span>
+                        </button>
+                        <div x-show="openLap" x-cloak class="absolute left-0 mt-2 w-60 rounded-xl bg-white text-slate-800 shadow-xl border border-slate-200 py-1.5 z-50">
+                            <a href="{{ base_path }}/laporan/rkas-cetak" target="_blank" class="block px-4 py-2 text-sm hover:bg-slate-50">Cetak Laporan RKAS (PDF)</a>
+                            <a href="{{ base_path }}/laporan/rkas-xlsx" class="block px-4 py-2 text-sm hover:bg-slate-50">Unduh RKAS &amp; COA (.xlsx)</a>
+                            <a href="{{ base_path }}/master/siswa/export-xlsx" class="block px-4 py-2 text-sm hover:bg-slate-50">Unduh Data Siswa (.xlsx)</a>
+                        </div>
+                    </div>
+
+                    {% if is_operator %}
+                        <a href="{{ base_path }}/master/updates"
+                           class="px-3.5 py-2 rounded-lg font-medium transition {% if active_nav == 'updates' %}bg-emerald-600 text-white{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}">
+                            Cek Update
+                        </a>
+                    {% endif %}
+                </nav>
+
+                <div class="hidden lg:flex items-center gap-3">
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-xs font-medium">
+                        <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+                        Server Aktif
+                    </span>
+                    <div class="text-right leading-tight">
+                        <div class="text-xs font-semibold text-white">{{ user.nama_lengkap }}</div>
+                        <div class="text-[11px] text-slate-400">{{ user.role_label }}</div>
+                    </div>
+                    <form method="POST" action="{{ base_path }}/logout">
+                        <button type="submit" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white text-xs font-semibold transition cursor-pointer">
+                            Keluar
+                        </button>
+                    </form>
+                </div>
+
+                <button type="button" @click="mobileMenuOpen = !mobileMenuOpen" class="lg:hidden p-2 rounded-lg bg-slate-800 text-slate-200 cursor-pointer">
+                    <span x-show="!mobileMenuOpen">☰</span>
+                    <span x-show="mobileMenuOpen" x-cloak>✕</span>
+                </button>
+            </div>
+        </div>
+
+        <div x-show="mobileMenuOpen" x-cloak class="lg:hidden border-t border-slate-800 bg-slate-900 px-4 py-3 space-y-1 text-sm">
+            <a href="{{ base_path }}/dashboard" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Dashboard</a>
+            {% if is_operator %}
+                <a href="{{ base_path }}/master/branding" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Identitas &amp; Logo</a>
+                <a href="{{ base_path }}/master/users" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Master User &amp; Pejabat</a>
+                <a href="{{ base_path }}/master/akademik" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Tahun Ajaran, Kelas, &amp; Kategori</a>
+                <a href="{{ base_path }}/master/siswa" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Master Data Siswa</a>
+                <a href="{{ base_path }}/master/coa" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Master COA &amp; Pagu RKAS</a>
+                <a href="{{ base_path }}/master/rekening" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Rekening Kas &amp; Bank</a>
+                <a href="{{ base_path }}/master/jenis-transaksi" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Master Jenis Transaksi</a>
+                <a href="{{ base_path }}/master/updates" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Cek Update</a>
+            {% endif %}
+            <div class="pt-2 border-t border-slate-800 flex items-center justify-between">
+                <div class="text-xs text-slate-300">{{ user.nama_lengkap }} ({{ user.role_label }})</div>
+                <form method="POST" action="{{ base_path }}/logout">
+                    <button type="submit" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold">Keluar</button>
+                </form>
+            </div>
+        </div>
+    </header>
+
+    <div class="bg-white border-b border-slate-200">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4">
+            <h1 class="text-lg font-bold text-slate-900">{% block header %}Dashboard{% endblock %}</h1>
+            <p class="text-xs text-slate-500">{{ branding.full_name }}</p>
+        </div>
+    </div>
+
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+        {% if flash_msg %}
+            <div class="rounded-xl px-4 py-3 text-sm font-medium border {% if flash_kind == 'error' %}bg-rose-50 border-rose-200 text-rose-800{% else %}bg-emerald-50 border-emerald-200 text-emerald-800{% endif %}">
+                {{ flash_msg }}
+            </div>
+        {% endif %}
+
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

@@ -11,7 +11,7 @@ Dokumen ini merangkum desain teknis **SIAAP (*Sistem Informasi dan Aplikasi Admi
 | Komponen | Lokasi & Teknologi | Peran Utama |
 | :--- | :--- | :--- |
 | **Client Utama (Admin TU)** | **Xojo Desktop (Windows) + SQLite lokal** (`WAL mode`) | Input harian seluruh transaksi (SPP, PPDB, cicilan, pemasukan umum, pengeluaran kas/bank, mutasi antar rekening), kelola master dinamis, cetak struk termal (**USB & Bluetooth**), dan tutup kas harian — **berfungsi penuh walau offline / mati lampu**. |
-| **Server Pusat & Backup** | **Raspberry Pi 3B+ (`/data/siaap` + `/data/mysql/siaap_db`)** via Laravel API & Web | Menerima sinkronisasi data & lampiran bukti dari SQLite laptop TU secara aman (*idempotent*), menyimpan backup harian `.sql.gz` di `/data/backups/siaap/`, serta menyediakan portal Web `http://<ipserver>/siaap/` untuk monitoring laporan & ekspor PDF/Excel `.xlsx`. |
+| **Server Pusat & Backup** | **Raspberry Pi 3B+ (`/data/siaap` + `/data/mysql/siaap_db`)** via **Rust (`Axum + SQLx + Tera`)** | Menerima sinkronisasi data & lampiran bukti dari SQLite laptop TU secara aman (*idempotent*), menyimpan backup harian `.sql.gz` di `/data/backups/siaap/`, serta menyediakan portal Web `http://<ipserver>/siaap/` untuk monitoring laporan & ekspor PDF/Excel `.xlsx` (`rust_xlsxwriter`). |
 
 ---
 
@@ -90,7 +90,7 @@ Karena transaksi harus langsung masuk ke Raspberry Pi begitu selesai disimpan di
 
 ## 5. Ketangguhan Server Raspberry Pi 3B+ (`905 MiB` RAM + SSD `/data`)
 
-1. **Ringan untuk Pi 3B+:** Server hanya melayani endpoint Sync API, Web laporan/rekap, dan generator PDF/Excel `.xlsx` (dengan query *pagination* & *chunking*, `Zend OPcache`, `config/route/view cache`, tanpa daemon berat).
+1. **Super Ringan untuk Pi 3B+ (Pure Rust Binary):** Server berjalan sebagai single native binary Rust (`Axum + SQLx + Tera + rust_xlsxwriter`) dengan pemakaian RAM hanya ~15–25 MiB, respons milidetik, tanpa overhead PHP/Laravel/Composer maupun Node.js daemon.
 2. **Keamanan Data Terpusat & Backup Ganda:**
    - MariaDB `siaap_db` dan lampiran tersimpan di SSD `/data`.
    - Cron harian membuat backup terkompresi `siaap_db` ke `/data/backups/siaap/` + tombol unduh backup dari Web/Xojo ke media eksternal.

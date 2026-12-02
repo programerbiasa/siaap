@@ -1,4 +1,4 @@
-name: Release Web SIAAP
+name: Release Server Rust SIAAP
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Versi rilis Web (mis. 1.0.1, tanpa awalan web-v)'
+        description: 'Versi rilis Server Web Rust (mis. 1.0.1, tanpa awalan web-v)'
         required: true
         type: string
 
@@ -22,19 +22,15 @@ jobs:
       - name: Checkout kode
         uses: actions/checkout@v4
 
-      - name: Siapkan PHP 8.3 & ekstensi Laravel
-        uses: shivammathur/setup-php@v2
+      - name: Pasang toolchain Rust & target ARM64 Raspberry Pi
+        uses: dtolnay/rust-toolchain@stable
         with:
-          php-version: '8.3'
-          extensions: mbstring, xml, curl, zip, bcmath, pdo_mysql
-          coverage: none
+          targets: aarch64-unknown-linux-gnu
 
-      - name: Siapkan Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: web/package-lock.json
+      - name: Pasang linker cross-compile aarch64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
 
       - name: Tentukan nomor versi rilis
         id: ver
@@ -50,38 +46,26 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
-      - name: Pasang dependensi PHP produksi (tanpa dev)
-        working-directory: web
-        run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
+      - name: Compile release binary aarch64 (Raspberry Pi 3B+)
+        working-directory: server
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --release --target aarch64-unknown-linux-gnu
 
-      - name: Build aset lokal Tailwind & Alpine (Vite)
-        working-directory: web
+      - name: Kemas paket rilis Raspberry Pi (.tar.gz)
         run: |
-          npm ci
-          npm run build
-
-      - name: Perbarui manifest version.json
-        working-directory: web
-        run: |
-          cat > version.json <<EOF
-          {
-            "version": "${{ steps.ver.outputs.version }}",
-            "channel": "stable",
-            "built_at": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-          }
-          EOF
-
-      - name: Kemas paket rilis ZIP siap pasang untuk Raspberry Pi
-        run: |
-          mkdir -p dist
-          cd web
-          zip -r "../dist/siaap-web-v${{ steps.ver.outputs.version }}.zip" . \
-            -x ".env" ".env.*" "config.local.ini" "node_modules/*" "tests/*" "storage/*" "public/uploads/*" "database/*.sqlite" ".git/*" "*.log"
+          mkdir -p dist/pkg
+          cp server/target/aarch64-unknown-linux-gnu/release/siaap-server dist/pkg/
+          cp -r server/templates dist/pkg/
+          mkdir -p dist/pkg/static
+          cp -r server/static/assets dist/pkg/static/
+          cp server/.env.example dist/pkg/
+          tar -czf "dist/siaap-server-aarch64-v${{ steps.ver.outputs.version }}.tar.gz" -C dist/pkg .
 
       - name: Terbitkan ke GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
-          name: SIAAP Web v${{ steps.ver.outputs.version }}
+          name: SIAAP Server (Rust) v${{ steps.ver.outputs.version }}
           generate_release_notes: true
-          files: dist/siaap-web-v${{ steps.ver.outputs.version }}.zip
+          files: dist/siaap-server-aarch64-v${{ steps.ver.outputs.version }}.tar.gz
