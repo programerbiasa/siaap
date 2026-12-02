@@ -65,7 +65,7 @@
                 <div><strong>NIS / Kelas:</strong> {{ siswa_nis }} / {{ kelas_nama }}</div>
             </div>
             <div style="text-align:right">
-                <div><strong>Tanggal:</strong> {{ tanggal_bayar }}</div>
+                <div><strong>Tanggal:</strong> {{ tanggal_bayar | tanggal }}</div>
                 <div><strong>Metode:</strong> {{ metode_nama }}</div>
                 <div style="margin-top:4px;">
                     {% if tagihan_status == 'PAID' %}
@@ -123,7 +123,7 @@
                 Dicetak melalui {{ branding.display_name }}.
             </div>
             <div class="sig">
-                <div>{{ branding.kota_cetak }}, {{ tanggal_bayar }}</div>
+                <div>{{ branding.kota_cetak }}, {{ tanggal_bayar | split(pat=' ') | first | tanggal }}</div>
                 <div>Petugas Penerima</div>
                 <div class="sig-space"></div>
                 <div><strong>{{ operator_name }}</strong></div>

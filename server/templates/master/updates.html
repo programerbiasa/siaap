@@ -94,7 +94,7 @@
             <div class="mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
                 {% if local_desktop.available %}
                     <div>Nama Berkas: <span class="font-mono font-semibold">{{ local_desktop.filename }}</span> (v{{ local_desktop.version }})</div>
-                    <div>Diunduh ke Server: {{ local_desktop.downloaded_at }}</div>
+                    <div>Diunduh ke Server: {{ local_desktop.downloaded_at | tanggal }}</div>
                     <div class="text-[11px] text-slate-500 break-all">SHA-256: <code>{{ local_desktop.sha256 }}</code></div>
                     <a href="{{ base_path }}/api/v1/desktop/download" class="inline-block mt-1 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white font-semibold">Unduh Installer Lokal (.exe)</a>
                 {% else %}

@@ -53,6 +53,7 @@ async fn main() -> anyhow::Result<()> {
     let mut tera = Tera::new("templates/**/*")?;
     tera.autoescape_on(vec![".html", ".htm", ".xml"]);
     tera.register_filter("rupiah", tera_rupiah_filter);
+    tera.register_filter("tanggal", state::tera_tanggal_filter);
 
     let config = AppConfig {
         base_path: base_path.clone(),

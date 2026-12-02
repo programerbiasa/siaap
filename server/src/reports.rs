@@ -125,7 +125,7 @@ pub async fn export_rkas_xlsx(State(state): State<AppState>, jar: CookieJar) -> 
     let fmt_sig_bold = Format::new().set_bold().set_underline(rust_xlsxwriter::FormatUnderline::Single).set_align(FormatAlign::Center);
 
     let _ = ws.merge_range(0, 0, 0, 5, &format!("LAPORAN BAGAN AKUN (COA) & PAGU RKAS — {}", branding.instansi.to_uppercase()), &fmt_title);
-    let _ = ws.merge_range(1, 0, 1, 5, &format!("{} · Periode: {} · Dicetak: {}", branding.full_name, ta_nama, Local::now().format("%d/%m/%Y %H:%M")), &fmt_sub);
+    let _ = ws.merge_range(1, 0, 1, 5, &format!("{} · Periode: {} · Dicetak: {}", branding.full_name, ta_nama, crate::state::tanggal_id_sekarang(true)), &fmt_sub);
 
     // Freeze header tabel
     let _ = ws.set_freeze_panes(4, 0);
@@ -165,7 +165,7 @@ pub async fn export_rkas_xlsx(State(state): State<AppState>, jar: CookieJar) -> 
     // Blok Tanda Tangan Dinamis (Ketua Yayasan & Kepala Sekolah)
     let sig_row = cur_row + 3;
     let kota = if branding.kota_cetak.is_empty() { "Palangka Raya" } else { &branding.kota_cetak };
-    let _ = ws.merge_range(sig_row - 1, 3, sig_row - 1, 5, &format!("{}, {}", kota, Local::now().format("%d-%m-%Y")), &fmt_sig);
+    let _ = ws.merge_range(sig_row - 1, 3, sig_row - 1, 5, &format!("{}, {}", kota, crate::state::tanggal_id_sekarang(false)), &fmt_sig);
 
     let (ys_nama, ys_jab, ys_nip) = ketua_yayasan.unwrap_or_else(|| ("(Belum diatur)".to_string(), "Ketua Yayasan".to_string(), String::new()));
     let (ks_nama, ks_jab, ks_nip) = kepsek.unwrap_or_else(|| ("(Belum diatur)".to_string(), "Kepala Sekolah".to_string(), String::new()));
@@ -296,7 +296,7 @@ pub async fn print_rkas_report(State(state): State<AppState>, jar: CookieJar) ->
     ctx.insert("ta_nama", &ta_nama);
     ctx.insert("coas", &coas);
     ctx.insert("total_pagu", &total_pagu);
-    ctx.insert("tanggal_cetak", &Local::now().format("%d-%m-%Y").to_string());
+    ctx.insert("tanggal_cetak", &crate::state::tanggal_id_sekarang(false));
     ctx.insert("kepsek", &kepsek);
     ctx.insert("ketua_yayasan", &ketua_yayasan);
 
@@ -440,7 +440,7 @@ pub async fn print_pembayaran_report(
     ctx.insert("sum_netto", &sum_netto);
     ctx.insert("sum_bayar", &sum_bayar);
     ctx.insert("sum_sisa", &sum_sisa);
-    ctx.insert("tanggal_cetak", &Local::now().format("%d-%m-%Y").to_string());
+    ctx.insert("tanggal_cetak", &crate::state::tanggal_id_sekarang(false));
     ctx.insert("kepsek", &kepsek);
     ctx.insert("ketua_yayasan", &ketua_yayasan);
 
@@ -488,7 +488,7 @@ pub async fn export_pembayaran_xlsx(
     let fmt_sig_bold = Format::new().set_bold().set_underline(rust_xlsxwriter::FormatUnderline::Single).set_align(FormatAlign::Center);
 
     let _ = ws.merge_range(0, 0, 0, 10, &format!("LAPORAN PEMBAYARAN SPP & TAGIHAN SISWA — {}", branding.instansi.to_uppercase()), &fmt_title);
-    let _ = ws.merge_range(1, 0, 1, 10, &format!("{} · Filter: {} · Dicetak: {}", branding.full_name, st, Local::now().format("%d/%m/%Y %H:%M")), &fmt_sub);
+    let _ = ws.merge_range(1, 0, 1, 10, &format!("{} · Filter: {} · Dicetak: {}", branding.full_name, st, crate::state::tanggal_id_sekarang(true)), &fmt_sub);
     let _ = ws.set_freeze_panes(4, 0);
 
     let headers = [
@@ -530,7 +530,7 @@ pub async fn export_pembayaran_xlsx(
 
     let sig_row = cur_row + 3;
     let kota = if branding.kota_cetak.is_empty() { "Sendawar" } else { &branding.kota_cetak };
-    let _ = ws.merge_range(sig_row - 1, 7, sig_row - 1, 10, &format!("{}, {}", kota, Local::now().format("%d-%m-%Y")), &fmt_sig);
+    let _ = ws.merge_range(sig_row - 1, 7, sig_row - 1, 10, &format!("{}, {}", kota, crate::state::tanggal_id_sekarang(false)), &fmt_sig);
     let (ys_nama, ys_jab, ys_nip) = ketua_yayasan.unwrap_or_else(|| ("(Belum diatur)".to_string(), "Ketua Yayasan".to_string(), String::new()));
     let (ks_nama, ks_jab, ks_nip) = kepsek.unwrap_or_else(|| ("(Belum diatur)".to_string(), "Kepala Sekolah".to_string(), String::new()));
 

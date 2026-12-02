@@ -23,7 +23,7 @@
                 <div class="py-2 flex items-center justify-between">
                     <div>
                         <div class="font-semibold text-slate-900">{{ ta.nama }} <span class="font-mono text-xs text-slate-500">({{ ta.kode }})</span></div>
-                        <div class="text-xs text-slate-500">{{ ta.tanggal_mulai }} s/d {{ ta.tanggal_selesai }}</div>
+                        <div class="text-xs text-slate-500">{{ ta.tanggal_mulai | tanggal }} s/d {{ ta.tanggal_selesai | tanggal }}</div>
                     </div>
                     {% if ta.is_active %}<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Aktif</span>{% endif %}
                 </div>

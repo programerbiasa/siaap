@@ -199,6 +199,51 @@ pub fn tera_rupiah_filter(
     Ok(tera::Value::String(format_rupiah_i64(n.round() as i64)))
 }
 
+const BULAN_ID: [&str; 12] = [
+    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+];
+
+/// Ubah "2026-12-03" atau "2026-12-03 06:08[:09]" menjadi "3 Desember 2026" (+ ", 06.08" bila ada jam).
+/// Teks yang bukan format ISO dikembalikan apa adanya.
+pub fn tanggal_id(raw: &str) -> String {
+    let s = raw.trim();
+    let (date_part, time_part) = match s.split_once(|c| c == ' ' || c == 'T') {
+        Some((d, t)) => (d, Some(t)),
+        None => (s, None),
+    };
+    let mut it = date_part.split('-');
+    let (Some(y), Some(m), Some(d)) = (it.next(), it.next(), it.next()) else {
+        return raw.to_string();
+    };
+    let (Ok(y), Ok(m), Ok(d)) = (y.parse::<u32>(), m.parse::<usize>(), d.parse::<u32>()) else {
+        return raw.to_string();
+    };
+    if !(1..=12).contains(&m) || y < 1000 {
+        return raw.to_string();
+    }
+    let base = format!("{} {} {}", d, BULAN_ID[m - 1], y);
+    match time_part {
+        Some(t) if t.len() >= 5 && !t.starts_with("00:00") => format!("{}, {}", base, t[..5].replace(':', ".")),
+        _ => base,
+    }
+}
+
+pub fn tanggal_id_sekarang(dengan_jam: bool) -> String {
+    let fmt = if dengan_jam { "%Y-%m-%d %H:%M" } else { "%Y-%m-%d" };
+    tanggal_id(&chrono::Local::now().format(fmt).to_string())
+}
+
+pub fn tera_tanggal_filter(
+    value: &tera::Value,
+    _args: &HashMap<String, tera::Value>,
+) -> tera::Result<tera::Value> {
+    match value {
+        tera::Value::String(s) => Ok(tera::Value::String(tanggal_id(s))),
+        other => Ok(other.clone()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,6 +252,9 @@ mod tests {
     fn test_rupiah_and_session_and_php_bcrypt() {
         assert_eq!(format_rupiah_i64(450000), "Rp 450.000");
         assert_eq!(format_rupiah_i64(-90000), "-Rp 90.000");
+        assert_eq!(tanggal_id("2026-12-03"), "3 Desember 2026");
+        assert_eq!(tanggal_id("2026-01-15 06:08:09"), "15 Januari 2026, 06.08");
+        assert_eq!(tanggal_id("bukan tanggal"), "bukan tanggal");
 
         let tok = sign_session_token(7, "rahasia-test");
         assert_eq!(verify_session_token(&tok, "rahasia-test"), Some(7));

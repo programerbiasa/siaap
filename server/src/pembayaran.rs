@@ -331,7 +331,7 @@ pub async fn index(
     // Ambil riwayat pembayaran/cicilan untuk seluruh tagihan yang tampil
     let alok_rows = sqlx::query(
         "SELECT ap.tagihan_id, p.id AS pembayaran_id, p.nomor_kuitansi, \
-                DATE_FORMAT(p.tanggal_bayar, '%d/%m/%Y %H:%i') AS tgl, \
+                DATE_FORMAT(p.tanggal_bayar, '%Y-%m-%d %H:%i') AS tgl, \
                 CAST(ap.nominal_alokasi AS DOUBLE) AS nominal, \
                 COALESCE(m.nama_metode, 'Tunai') AS metode_nama, \
                 p.operator_name \
@@ -588,6 +588,7 @@ pub async fn create_tagihan(
         (0.0, None)
     };
     let netto = (nominal_awal - diskon).max(0.0);
+    let hari_ini = Local::now().format("%Y-%m-%d").to_string();
     let ta_id = active_tahun_ajaran_id(&state.pool).await;
     let uuid = Uuid::new_v4().to_string();
     let nomor = gen_nomor_tagihan();
@@ -597,7 +598,7 @@ pub async fn create_tagihan(
         "INSERT INTO tagihan_siswa \
          (uuid, nomor_tagihan, siswa_id, tahun_ajaran_id, jenis_transaksi_id, nama_item_snapshot, periode_bulan, periode_tahun, \
           nominal_awal, diskon_snapshot, keterangan_diskon, nominal_netto, total_terbayar, sisa_tagihan, tanggal_terbit, status, operator_user_id, operator_name, catatan) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, CURDATE(), ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&uuid)
     .bind(&nomor)
@@ -612,6 +613,7 @@ pub async fn create_tagihan(
     .bind(ket_diskon)
     .bind(netto)
     .bind(netto)
+    .bind(&hari_ini)
     .bind(status)
     .bind(actor.id)
     .bind(&actor.nama_lengkap)
@@ -754,13 +756,14 @@ pub async fn generate_massal(
             (0.0, None)
         };
         let netto = (nominal_awal - diskon).max(0.0);
+    let hari_ini = Local::now().format("%Y-%m-%d").to_string();
         let status = if netto <= 0.0 { "PAID" } else { "UNPAID" };
 
         let ok = sqlx::query(
             "INSERT INTO tagihan_siswa \
              (uuid, nomor_tagihan, siswa_id, tahun_ajaran_id, jenis_transaksi_id, nama_item_snapshot, periode_bulan, periode_tahun, \
               nominal_awal, diskon_snapshot, keterangan_diskon, nominal_netto, total_terbayar, sisa_tagihan, tanggal_terbit, status, operator_user_id, operator_name) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, CURDATE(), ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
         )
         .bind(Uuid::new_v4().to_string())
         .bind(gen_nomor_tagihan())
@@ -775,6 +778,7 @@ pub async fn generate_massal(
         .bind(ket_diskon)
         .bind(netto)
         .bind(netto)
+        .bind(&hari_ini)
         .bind(status)
         .bind(actor.id)
         .bind(&actor.nama_lengkap)
@@ -928,6 +932,7 @@ pub async fn bayar_tagihan(
         let status_baru = if is_lunas { "PAID" } else { "PARTIAL" };
 
         let p_uuid = Uuid::new_v4().to_string();
+        let now_local = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
         let idem_key = Uuid::new_v4().to_string();
         let no_kwt = gen_nomor_kuitansi();
 
@@ -935,7 +940,7 @@ pub async fn bayar_tagihan(
             "INSERT INTO pembayaran \
              (uuid, idempotency_key, nomor_kuitansi, kategori_penerimaan, siswa_id, jenis_transaksi_id, rekening_id, metode_bayar_id, \
               tanggal_bayar, total_bayar, uang_diterima, kembalian, keterangan, status, operator_user_id, operator_name, device_code) \
-             VALUES (?, ?, ?, 'SISWA', ?, ?, ?, ?, NOW(), ?, ?, 0, ?, 'POSTED', ?, ?, 'WEB')",
+             VALUES (?, ?, ?, 'SISWA', ?, ?, ?, ?, ?, ?, ?, 0, ?, 'POSTED', ?, ?, 'WEB')",
         )
         .bind(&p_uuid)
         .bind(&idem_key)
@@ -944,6 +949,7 @@ pub async fn bayar_tagihan(
         .bind(jenis_id)
         .bind(rekening_id)
         .bind(metode_id)
+        .bind(&now_local)
         .bind(nominal)
         .bind(nominal)
         .bind(form.keterangan.as_deref().map(str::trim).filter(|s| !s.is_empty()))
@@ -995,7 +1001,7 @@ pub async fn bayar_tagihan(
         sqlx::query(
             "INSERT INTO notifikasi_aktivitas \
              (uuid, tipe_aktivitas, judul, ringkasan, nominal, rekening_nama, metode_nama, operator_user_id, operator_name, source_channel, entity_type, entity_uuid, occurred_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'WEB', 'pembayaran', ?, NOW())",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'WEB', 'pembayaran', ?, ?)",
         )
         .bind(Uuid::new_v4().to_string())
         .bind(&jenis_kode)
@@ -1007,6 +1013,7 @@ pub async fn bayar_tagihan(
         .bind(actor.id)
         .bind(&actor.nama_lengkap)
         .bind(&p_uuid)
+        .bind(&now_local)
         .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
@@ -1095,7 +1102,7 @@ pub async fn cetak_kuitansi(
     let mut ctx = base_context(&state, Some(&user), "pembayaran", None).await;
 
     let row = sqlx::query(
-        "SELECT p.id, p.nomor_kuitansi, DATE_FORMAT(p.tanggal_bayar, '%d/%m/%Y %H:%i') AS tgl, \
+        "SELECT p.id, p.nomor_kuitansi, DATE_FORMAT(p.tanggal_bayar, '%Y-%m-%d %H:%i') AS tgl, \
                 CAST(p.total_bayar AS DOUBLE) AS nominal_bayar, COALESCE(p.keterangan, '') AS keterangan, \
                 p.operator_name, COALESCE(m.nama_metode, 'Tunai') AS metode_nama, \
                 s.nama_lengkap, COALESCE(s.nis, '-') AS nis, COALESCE(k.nama_kelas, '-') AS kelas_nama, \
