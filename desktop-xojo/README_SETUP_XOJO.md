@@ -239,8 +239,8 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
 | `lblSyncBadge` | `Label` (`DesktopLabel`) | `560` | `36` | `380` | `18` | `Top`, `Right` | `TextAlign = Right`, `FontSize = 9` |
 | `btnLogout` | `Button` (`DesktopButton`) | `960` | `18` | `120` | `32` | `Top`, `Right` | `Caption = "Keluar"` |
 | `sepHeader` | `Separator` (`DesktopSeparator`) | `0` | `66` | `1100` | `2` | `Top`, `Left`, `Right` | Pemisah header |
-| `lstMenu` | `ListBox` (`DesktopListBox`) | `16` | `80` | `210` | `604` | `Top`, `Left`, `Bottom` | `ColumnCount = 1`, `HasHeader = False` |
-| `ppContent` | `PagePanel` (`DesktopPagePanel`) | `240` | `80` | `844` | `604` | `Top`, `Left`, `Right`, `Bottom` | `PanelCount = 4` (Dashboard, Pembayaran, Pengeluaran, Tutup Kas) |
+| `segMenu` | `SegmentedButton` (`DesktopSegmentedButton`) | `16` | `76` | `640` | `30` | `Top`, `Left` | Menu utama di bagian atas (`4` segmen: Ringkasan Loket, Pembayaran Siswa, Pengeluaran Kas, Tutup Kas Harian) |
+| `ppContent` | `PagePanel` (`DesktopPagePanel`) | `16` | `116` | `1068` | `568` | `Top`, `Left`, `Right`, `Bottom` | `PanelCount = 4` (area kerja penuh tanpa sidebar kiri) |
 
 * **Event `Opening()` pada `MainWindow`:**
   ```xojo
@@ -271,11 +271,8 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
     lblSyncBadge.TextColor = UITheme.StatusOnline
   End If
 
-  lstMenu.AddRow("Ringkasan Loket")
-  lstMenu.AddRow("Pembayaran Siswa")
-  lstMenu.AddRow("Pengeluaran Kas")
-  lstMenu.AddRow("Tutup Kas Harian")
-  lstMenu.SelectedRowIndex = 0
+  segMenu.SegmentAt(0).Selected = True
+  ppContent.SelectedPanelIndex = 0
 
   // Cek apakah server lokal menyimpan installer .exe desktop versi baru (tanpa internet!)
   Var updInfo As Dictionary
@@ -298,10 +295,10 @@ Seluruh modul inti sudah disiapkan dalam format `.xojo_code` (API 2.0 murni, tan
   End If
   ```
 
-* **Event `SelectionChanged()` pada `lstMenu`:**
+* **Event `Pressed(segmentIndex As Integer)` pada `segMenu`:**
   ```xojo
-  If Me.SelectedRowIndex >= 0 And Me.SelectedRowIndex < ppContent.PanelCount Then
-    ppContent.SelectedPanelIndex = Me.SelectedRowIndex
+  If segmentIndex >= 0 And segmentIndex < ppContent.PanelCount Then
+    ppContent.SelectedPanelIndex = segmentIndex
   End If
   ```
 
