@@ -1,124 +1,490 @@
 {% extends "layout.html" %}
 {% block title %}Dashboard{% endblock %}
-{% block header %}Dashboard &amp; Pemantauan Aktivitas{% endblock %}
+{% block header %}Monitoring Transaksi &amp; Grafik Jenis Transaksi{% endblock %}
 
 {% block content %}
-<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-        <div class="text-xs font-medium text-slate-500">Saldo Awal Kas &amp; Bank</div>
-        <div class="mt-2 text-2xl font-bold text-slate-900">{{ saldo_awal_sum | rupiah }}</div>
-        <div class="mt-1 text-xs text-emerald-600">{{ rekening_count }} rekening aktif</div>
-    </div>
-    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-        <div class="text-xs font-medium text-slate-500">Master Jenis &amp; COA</div>
-        <div class="mt-2 text-2xl font-bold text-slate-900">{{ jenis_count }}</div>
-        <div class="mt-1 text-xs text-slate-500">{{ coa_count }} akun COA aktif</div>
-    </div>
-    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-        <div class="text-xs font-medium text-slate-500">Siswa Aktif &amp; Pengguna</div>
-        <div class="mt-2 text-2xl font-bold text-slate-900">{{ siswa_count }}</div>
-        <div class="mt-1 text-xs text-slate-500">{{ users_active }} akun pengguna aktif</div>
-    </div>
-    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-        <div class="text-xs font-medium text-slate-500">Riwayat Sinkronisasi</div>
-        <div class="mt-2 text-2xl font-bold text-slate-900">{{ sync_count }}</div>
-        <div class="mt-1 text-xs text-sky-600">Data tersinkronisasi ke server</div>
-    </div>
-</div>
+<style>
+  .dash-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+    align-items: start;
+  }
+  @media (min-width: 1024px) {
+    .dash-grid {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    }
+  }
+  .bar-stage {
+    position: relative;
+    height: 290px;
+    padding: 28px 12px 0 64px;
+    display: flex;
+    align-items: flex-end;
+    gap: 14px;
+  }
+  .bar-col {
+    flex: 1 1 0;
+    min-width: 44px;
+    max-width: 84px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    position: relative;
+    z-index: 2;
+    cursor: pointer;
+  }
+  .bar-pill {
+    width: 100%;
+    max-width: 48px;
+    border-radius: 10px 10px 4px 4px;
+    transition: height 420ms cubic-bezier(.22, 1, .36, 1), transform 180ms ease, filter 180ms ease;
+    position: relative;
+  }
+  .bar-col:hover .bar-pill,
+  .bar-col.is-active .bar-pill {
+    transform: translateY(-2px);
+    filter: brightness(1.06);
+  }
+  .bar-in {
+    background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+    box-shadow: 0 6px 14px -4px rgba(5, 150, 105, 0.35);
+  }
+  .bar-out {
+    background: linear-gradient(180deg, #fb7185 0%, #e11d48 100%);
+    box-shadow: 0 6px 14px -4px rgba(225, 29, 72, 0.32);
+  }
+  .bar-zero {
+    background: #e2e8f0;
+    min-height: 4px;
+  }
+  .grid-line {
+    position: absolute;
+    left: 60px;
+    right: 8px;
+    border-top: 1px dashed #e2e8f0;
+    z-index: 1;
+    pointer-events: none;
+  }
+  .grid-label {
+    position: absolute;
+    left: 0;
+    width: 54px;
+    text-align: right;
+    font-size: 11px;
+    color: #94a3b8;
+    transform: translateY(-50%);
+    font-variant-numeric: tabular-nums;
+  }
+  .live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: #10b981;
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65);
+    animation: siaapPulse 1.8s infinite;
+  }
+  @keyframes siaapPulse {
+    0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6); }
+    70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+  }
+</style>
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-    <div
-        class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
-        x-data="{
-            items: {{ notifications_json | safe }},
-            latestId: {{ latest_notif_id }},
-            lastChecked: 'Baru saja',
-            formatRupiah(val) {
-                return 'Rp ' + Number(val || 0).toLocaleString('id-ID');
-            },
-            async poll() {
-                try {
-                    const res = await fetch('{{ base_path }}/api/v1/notifications/feed?after_id=' + this.latestId);
-                    if (!res.ok) return;
-                    const data = await res.json();
-                    if (data.items && data.items.length > 0) {
-                        this.items = [...data.items, ...this.items].slice(0, 30);
-                        this.latestId = data.latest_id;
-                    }
-                    this.lastChecked = new Date().toLocaleTimeString('id-ID');
-                } catch (e) {}
-            },
-            init() {
-                setInterval(() => this.poll(), 12000);
+<div
+  class="dash-grid"
+  x-data="{
+    items: {{ notifications_json | safe }},
+    latestId: {{ latest_notif_id }},
+    chart: {{ chart_json | safe }},
+    period: 'month',
+    arah: 'ALL',
+    feedQuery: '',
+    hoveredIdx: -1,
+    loadingChart: false,
+    lastChecked: 'Baru saja',
+
+    formatRupiah(val) {
+      return 'Rp ' + Math.round(Number(val || 0)).toLocaleString('id-ID');
+    },
+    formatShort(val) {
+      const n = Number(val || 0);
+      if (n >= 1000000000) return (n / 1000000000).toFixed(1).replace(/\.0$/, '') + ' M';
+      if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + ' jt';
+      if (n >= 1000) return (n / 1000).toFixed(0) + ' rb';
+      return String(Math.round(n));
+    },
+    chartItems() {
+      return (this.chart && Array.isArray(this.chart.items)) ? this.chart.items : [];
+    },
+    chartTotalNominal() {
+      return this.chartItems().reduce((acc, it) => acc + Number(it.total_nominal || 0), 0);
+    },
+    niceCeiling() {
+      const maxVal = Math.max(0, ...this.chartItems().map(i => Number(i.total_nominal || 0)));
+      if (maxVal <= 0) return 1000000;
+      const mag = Math.pow(10, Math.floor(Math.log10(maxVal)));
+      const norm = maxVal / mag;
+      let step = 1;
+      if (norm <= 1.2) step = 1.2;
+      else if (norm <= 1.5) step = 1.5;
+      else if (norm <= 2) step = 2;
+      else if (norm <= 2.5) step = 2.5;
+      else if (norm <= 3) step = 3;
+      else if (norm <= 4) step = 4;
+      else if (norm <= 5) step = 5;
+      else if (norm <= 6) step = 6;
+      else if (norm <= 8) step = 8;
+      else step = 10;
+      return step * mag;
+    },
+    barHeightPct(val) {
+      const n = Number(val || 0);
+      if (n <= 0) return 0;
+      return Math.max(4, Math.min(100, (n / this.niceCeiling()) * 100));
+    },
+    sharePct(val) {
+      const tot = this.chartTotalNominal();
+      if (tot <= 0) return '0%';
+      return ((Number(val || 0) / tot) * 100).toFixed(1) + '%';
+    },
+    activeItem() {
+      const list = this.chartItems();
+      if (this.hoveredIdx >= 0 && this.hoveredIdx < list.length) return list[this.hoveredIdx];
+      return null;
+    },
+    isExpenseNotif(item) {
+      const t = String(item.tipe_aktivitas || '').toUpperCase();
+      return t.includes('KELUAR') || t.includes('BELANJA') || t.includes('BIAYA');
+    },
+    filteredFeed() {
+      const q = this.feedQuery.trim().toLowerCase();
+      if (!q) return this.items;
+      return this.items.filter(it =>
+        String(it.judul || '').toLowerCase().includes(q) ||
+        String(it.ringkasan || '').toLowerCase().includes(q) ||
+        String(it.tipe_aktivitas || '').toLowerCase().includes(q) ||
+        String(it.operator_name || '').toLowerCase().includes(q) ||
+        String(it.rekening_nama || '').toLowerCase().includes(q)
+      );
+    },
+    async loadChart(p, a) {
+      this.period = p || this.period;
+      this.arah = a || this.arah;
+      this.loadingChart = true;
+      try {
+        const res = await fetch('{{ base_path }}/api/v1/dashboard/chart?period=' + encodeURIComponent(this.period) + '&arah=' + encodeURIComponent(this.arah));
+        if (res.ok) {
+          const data = await res.json();
+          if (data.chart) {
+            this.chart = data.chart;
+            this.hoveredIdx = -1;
+          }
+        }
+      } catch (e) {}
+      this.loadingChart = false;
+    },
+    async pollAll() {
+      try {
+        const [feedRes, chartRes] = await Promise.all([
+          fetch('{{ base_path }}/api/v1/notifications/feed?after_id=' + this.latestId),
+          fetch('{{ base_path }}/api/v1/dashboard/chart?period=' + encodeURIComponent(this.period) + '&arah=' + encodeURIComponent(this.arah))
+        ]);
+        if (feedRes.ok) {
+          const fData = await feedRes.json();
+          if (fData.items && fData.items.length > 0) {
+            const seen = new Set(this.items.map(i => i.id));
+            const fresh = fData.items.filter(i => !seen.has(i.id));
+            if (fresh.length > 0) {
+              this.items = [...fresh, ...this.items].slice(0, 40);
             }
-        }"
-    >
-        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
-            <div>
-                <h2 class="font-bold text-slate-900">Feed Notifikasi Transaksi (Monitoring Pimpinan)</h2>
-                <p class="text-xs text-slate-500">Memantau otomatis transaksi masuk setiap 12 detik</p>
-            </div>
-            <span class="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 text-slate-600" x-text="'Cek: ' + lastChecked"></span>
+            this.latestId = fData.latest_id;
+          }
+        }
+        if (chartRes.ok) {
+          const cData = await chartRes.json();
+          if (cData.chart) this.chart = cData.chart;
+        }
+        this.lastChecked = new Date().toLocaleTimeString('id-ID');
+      } catch (e) {}
+    },
+    init() {
+      setInterval(() => this.pollAll(), 12000);
+    }
+  }"
+>
+  {# KIRI (7 KOLOM): BAR CHART BERDASARKAN JENIS TRANSAKSI #}
+  <section class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <h2 class="font-bold text-slate-900">Grafik Transaksi per Jenis</h2>
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200" x-text="chart.period_label || 'Bulan Ini'"></span>
         </div>
+        <p class="text-xs text-slate-500 mt-0.5">Perbandingan total nominal berdasarkan master jenis transaksi</p>
+      </div>
 
-        <div class="divide-y divide-slate-100 max-h-96 overflow-y-auto">
-            <template x-if="items.length === 0">
-                <div class="p-8 text-center text-sm text-slate-500">
-                    Belum ada aktivitas transaksi tercatat. Transaksi yang dicatat oleh petugas TU akan langsung tampil di sini.
-                </div>
-            </template>
-
-            <template x-for="item in items" :key="item.id">
-                <div class="px-5 py-3.5 hover:bg-slate-50 flex items-start justify-between gap-4">
-                    <div class="min-w-0">
-                        <div class="flex items-center gap-2">
-                            <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800" x-text="item.tipe_aktivitas"></span>
-                            <span class="font-semibold text-sm text-slate-900 truncate" x-text="item.judul"></span>
-                        </div>
-                        <p class="text-xs text-slate-600 mt-1" x-text="item.ringkasan"></p>
-                        <div class="text-[11px] text-slate-400 mt-1">
-                            Dicatat oleh <strong class="text-slate-600" x-text="item.operator_name"></strong>
-                            · <span x-text="item.occurred_at"></span>
-                        </div>
-                    </div>
-                    <div class="text-right shrink-0">
-                        <div class="text-sm font-bold text-slate-900" x-text="formatRupiah(item.nominal)"></div>
-                        <div class="text-[11px] text-slate-500" x-text="item.rekening_nama || '-'"></div>
-                    </div>
-                </div>
-            </template>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+          <button type="button" @click="loadChart('today', arah)"
+            :class="period === 'today' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+            class="px-2.5 py-1 rounded-lg transition">Hari Ini</button>
+          <button type="button" @click="loadChart('month', arah)"
+            :class="period === 'month' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+            class="px-2.5 py-1 rounded-lg transition">Bulan Ini</button>
+          <button type="button" @click="loadChart('year', arah)"
+            :class="period === 'year' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+            class="px-2.5 py-1 rounded-lg transition">Tahun Ini</button>
+          <button type="button" @click="loadChart('all', arah)"
+            :class="period === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+            class="px-2.5 py-1 rounded-lg transition">Semua</button>
         </div>
+      </div>
     </div>
 
-    <div class="space-y-5">
-        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-            <h2 class="font-bold text-slate-900 mb-3">Penanda Tangan Laporan Aktif</h2>
-            <div class="space-y-3 text-sm">
-                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <div class="text-xs text-slate-500">Kepala Sekolah</div>
-                    {% if kepsek %}
-                        <div class="font-semibold text-slate-900 mt-0.5">{{ kepsek.nama_lengkap }}</div>
-                        <div class="text-xs text-slate-500">{{ kepsek.jabatan | default(value="Kepala Sekolah") }}{% if kepsek.nip_niy %} · {{ kepsek.nip_niy }}{% endif %}</div>
-                    {% else %}
-                        <div class="text-xs text-amber-700 mt-1">Belum diatur di Master User.</div>
-                    {% endif %}
-                </div>
-                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <div class="text-xs text-slate-500">Ketua Yayasan</div>
-                    {% if ketua_yayasan %}
-                        <div class="font-semibold text-slate-900 mt-0.5">{{ ketua_yayasan.nama_lengkap }}</div>
-                        <div class="text-xs text-slate-500">{{ ketua_yayasan.jabatan | default(value="Ketua Yayasan") }}{% if ketua_yayasan.nip_niy %} · {{ ketua_yayasan.nip_niy }}{% endif %}</div>
-                    {% else %}
-                        <div class="text-xs text-amber-700 mt-1">Belum diatur di Master User.</div>
-                    {% endif %}
-                </div>
-            </div>
-            {% if is_operator %}
-                <a href="{{ base_path }}/master/users" class="mt-3 inline-block text-xs font-semibold text-emerald-700 hover:underline">
-                    Kelola di Master User &rarr;
-                </a>
-            {% endif %}
+    {# Strip Filter Arah + Ringkasan Mini di Dalam Kartu Grafik #}
+    <div class="px-5 py-3 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+      <div class="inline-flex items-center gap-1.5 text-xs font-semibold">
+        <button type="button" @click="loadChart(period, 'ALL')"
+          :class="arah === 'ALL' ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'"
+          class="px-3 py-1 rounded-full transition">Semua Arah</button>
+        <button type="button" @click="loadChart(period, 'PEMASUKAN')"
+          :class="arah === 'PEMASUKAN' ? 'bg-emerald-600 text-white' : 'bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50'"
+          class="px-3 py-1 rounded-full transition">Pemasukan</button>
+        <button type="button" @click="loadChart(period, 'PENGELUARAN')"
+          :class="arah === 'PENGELUARAN' ? 'bg-rose-600 text-white' : 'bg-white text-rose-700 border border-rose-200 hover:bg-rose-50'"
+          class="px-3 py-1 rounded-full transition">Pengeluaran</button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-4 text-xs">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span>
+          <span class="text-slate-500">Masuk:</span>
+          <strong class="text-emerald-700" x-text="formatRupiah(chart.total_pemasukan)"></strong>
         </div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></span>
+          <span class="text-slate-500">Keluar:</span>
+          <strong class="text-rose-700" x-text="formatRupiah(chart.total_pengeluaran)"></strong>
+        </div>
+        <div class="text-slate-500">
+          <strong class="text-slate-800" x-text="chart.total_transaksi || 0"></strong> trx
+        </div>
+      </div>
     </div>
+
+    {# Area Bar Chart Utama #}
+    <div class="p-5">
+      {# Detail Hover Bar (Stabil, tidak bikin layout loncat) #}
+      <div class="mb-3 min-h-[36px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <template x-if="activeItem()">
+          <div class="flex flex-wrap items-center justify-between w-full gap-2">
+            <div class="flex items-center gap-2">
+              <span
+                class="px-2 py-0.5 rounded font-semibold text-[10px]"
+                :class="activeItem().arah === 'PENGELUARAN' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'"
+                x-text="activeItem().arah"
+              ></span>
+              <strong class="text-slate-900" x-text="activeItem().nama"></strong>
+              <span class="text-slate-400" x-text="'(' + activeItem().kode + ')'"></span>
+            </div>
+            <div class="flex items-center gap-3">
+              <span class="text-slate-500" x-text="activeItem().jumlah_transaksi + ' transaksi'"></span>
+              <span class="text-slate-400">·</span>
+              <span class="font-bold text-slate-900" x-text="formatRupiah(activeItem().total_nominal)"></span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-semibold" x-text="sharePct(activeItem().total_nominal)"></span>
+            </div>
+          </div>
+        </template>
+        <template x-if="!activeItem()">
+          <div class="text-slate-500 flex items-center justify-between w-full">
+            <span>Arahkan kursor ke batang grafik untuk melihat rincian nominal &amp; porsi jenis transaksi.</span>
+            <span x-show="loadingChart" class="text-emerald-700 font-semibold">Memuat...</span>
+          </div>
+        </template>
+      </div>
+
+      {# State Kosong bila belum ada jenis transaksi & belum ada aktivitas #}
+      <template x-if="chartItems().length === 0">
+        <div class="py-12 px-4 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
+          <div class="mx-auto mb-3 flex items-end justify-center gap-2 h-14 opacity-45">
+            <div class="w-4 h-6 rounded-t bg-emerald-400"></div>
+            <div class="w-4 h-12 rounded-t bg-emerald-500"></div>
+            <div class="w-4 h-8 rounded-t bg-rose-400"></div>
+            <div class="w-4 h-10 rounded-t bg-emerald-500"></div>
+          </div>
+          <p class="text-sm font-semibold text-slate-700">Belum ada data grafik jenis transaksi</p>
+          <p class="text-xs text-slate-500 mt-1">
+            Tambahkan jenis transaksi di <strong>Master Jenis</strong> atau catat transaksi melalui aplikasi TU — grafik batang akan tampil otomatis.
+          </p>
+        </div>
+      </template>
+
+      {# Vertical Bar Chart #}
+      <template x-if="chartItems().length > 0">
+        <div>
+          <div class="overflow-x-auto pb-2">
+            <div class="min-w-[440px]">
+              <div class="bar-stage">
+                {# 5 Garis Grid Y (100%, 75%, 50%, 25%, 0%) #}
+                <template x-for="step in [1, 0.75, 0.5, 0.25, 0]" :key="step">
+                  <div class="grid-line" :style="'bottom:' + (step * 100) + '%'"></div>
+                </template>
+                <template x-for="step in [1, 0.75, 0.5, 0.25, 0]" :key="'lbl-' + step">
+                  <div class="grid-label" :style="'bottom:' + (step * 100) + '%'" x-text="formatShort(niceCeiling() * step)"></div>
+                </template>
+
+                {# Batang per Jenis Transaksi #}
+                <template x-for="(bar, idx) in chartItems()" :key="bar.kode + '-' + idx">
+                  <div
+                    class="bar-col"
+                    :class="hoveredIdx === idx ? 'is-active' : ''"
+                    @mouseenter="hoveredIdx = idx"
+                    @mouseleave="hoveredIdx = -1"
+                    @click="hoveredIdx = (hoveredIdx === idx ? -1 : idx)"
+                  >
+                    <div
+                      class="text-[10px] font-bold mb-1.5 whitespace-nowrap"
+                      :class="bar.total_nominal > 0 ? (bar.arah === 'PENGELUARAN' ? 'text-rose-700' : 'text-emerald-700') : 'text-slate-400'"
+                      x-text="bar.total_nominal > 0 ? formatShort(bar.total_nominal) : '0'"
+                    ></div>
+                    <div
+                      class="bar-pill"
+                      :class="bar.total_nominal <= 0 ? 'bar-zero' : (bar.arah === 'PENGELUARAN' ? 'bar-out' : 'bar-in')"
+                      :style="'height:' + barHeightPct(bar.total_nominal) + '%'"
+                    ></div>
+                  </div>
+                </template>
+              </div>
+
+              {# Label Sumbu X di Bawah Batang #}
+              <div class="flex items-start gap-[14px] pl-[64px] pr-[12px] pt-2.5 border-t border-slate-200">
+                <template x-for="(bar, idx) in chartItems()" :key="'x-' + bar.kode + '-' + idx">
+                  <div
+                    class="flex-1 min-w-[44px] max-w-[84px] text-center cursor-pointer"
+                    @mouseenter="hoveredIdx = idx"
+                    @mouseleave="hoveredIdx = -1"
+                  >
+                    <div
+                      class="text-[11px] font-semibold truncate"
+                      :class="hoveredIdx === idx ? 'text-slate-900' : 'text-slate-600'"
+                      :title="bar.nama"
+                      x-text="bar.nama"
+                    ></div>
+                    <div class="text-[10px] text-slate-400 truncate" x-text="bar.kode"></div>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+
+          {# Ringkasan Ranking Jenis Transaksi di Bawah Grafik #}
+          <div class="mt-4 pt-4 border-t border-slate-100">
+            <div class="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-2">
+              <span>Rincian Jenis Transaksi</span>
+              <span>Nominal &amp; Porsi</span>
+            </div>
+            <div class="space-y-2 max-h-48 overflow-y-auto pr-1">
+              <template x-for="(bar, idx) in chartItems()" :key="'row-' + bar.kode + '-' + idx">
+                <div
+                  class="px-3 py-2 rounded-xl border transition cursor-pointer"
+                  :class="hoveredIdx === idx ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-100 bg-slate-50/60 hover:bg-slate-100/70'"
+                  @mouseenter="hoveredIdx = idx"
+                  @mouseleave="hoveredIdx = -1"
+                >
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span
+                        class="w-2 h-2 rounded-full shrink-0"
+                        :class="bar.arah === 'PENGELUARAN' ? 'bg-rose-500' : 'bg-emerald-500'"
+                      ></span>
+                      <span class="font-semibold text-slate-800 truncate" x-text="bar.nama"></span>
+                      <span class="text-[10px] text-slate-400 shrink-0" x-text="bar.jumlah_transaksi + 'x'"></span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <span class="font-bold text-slate-900" x-text="formatRupiah(bar.total_nominal)"></span>
+                      <span class="text-[10px] font-semibold text-slate-500 w-10 text-right" x-text="sharePct(bar.total_nominal)"></span>
+                    </div>
+                  </div>
+                  <div class="mt-1.5 h-1.5 w-full rounded-full bg-slate-200/80 overflow-hidden">
+                    <div
+                      class="h-full rounded-full transition-all duration-500"
+                      :class="bar.arah === 'PENGELUARAN' ? 'bg-rose-500' : 'bg-emerald-500'"
+                      :style="'width:' + (chartTotalNominal() > 0 ? Math.min(100, (bar.total_nominal / chartTotalNominal()) * 100) : 0) + '%'"
+                    ></div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+  </section>
+
+  {# KANAN (5 KOLOM): FEED NOTIFIKASI TRANSAKSI LIVE #}
+  <section class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="live-dot"></span>
+          <h2 class="font-bold text-slate-900">Feed Notifikasi Transaksi</h2>
+        </div>
+        <p class="text-xs text-slate-500 mt-0.5">Pemantauan otomatis real-time tiap 12 detik</p>
+      </div>
+      <span class="text-[11px] font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 shrink-0" x-text="'Cek: ' + lastChecked"></span>
+    </div>
+
+    <div class="px-4 py-2.5 bg-slate-50/70 border-b border-slate-100">
+      <input
+        type="search"
+        x-model="feedQuery"
+        placeholder="Cari jenis, uraian, petugas, atau rekening..."
+        class="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-emerald-500"
+      >
+    </div>
+
+    <div class="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
+      <template x-if="filteredFeed().length === 0">
+        <div class="p-10 text-center">
+          <div class="text-sm font-semibold text-slate-700">Belum ada aktivitas transaksi</div>
+          <p class="text-xs text-slate-500 mt-1">
+            Transaksi yang dicatat petugas TU akan langsung muncul di feed ini sekaligus memperbarui grafik di samping.
+          </p>
+        </div>
+      </template>
+
+      <template x-for="item in filteredFeed()" :key="item.id">
+        <div class="px-4 py-3.5 hover:bg-slate-50 transition flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span
+                class="px-2 py-0.5 rounded text-[10px] font-semibold"
+                :class="isExpenseNotif(item) ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'"
+                x-text="item.tipe_aktivitas"
+              ></span>
+              <span class="font-semibold text-sm text-slate-900 truncate" x-text="item.judul"></span>
+            </div>
+            <p class="text-xs text-slate-600 mt-1" x-text="item.ringkasan"></p>
+            <div class="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1.5 flex-wrap">
+              <span>Petugas: <strong class="text-slate-600" x-text="item.operator_name"></strong></span>
+              <span>·</span>
+              <span x-text="item.occurred_at"></span>
+            </div>
+          </div>
+          <div class="text-right shrink-0">
+            <div
+              class="text-sm font-bold"
+              :class="isExpenseNotif(item) ? 'text-rose-700' : 'text-emerald-700'"
+              x-text="(isExpenseNotif(item) ? '- ' : '+ ') + formatRupiah(item.nominal)"
+            ></div>
+            <div class="text-[11px] text-slate-500 mt-0.5" x-text="item.rekening_nama || '-'"></div>
+          </div>
+        </div>
+      </template>
+    </div>
+  </section>
 </div>
 {% endblock %}

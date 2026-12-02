@@ -10,9 +10,10 @@ use axum::Json;
 use chrono::Local;
 use rand::Rng;
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Column, MySqlPool, Row};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 fn request_origin(headers: &HeaderMap) -> (String, String) {
@@ -646,5 +647,291 @@ pub async fn notifications_feed(
         "latest_id": latest_id,
         "server_time": Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
         "items": items,
+    }))
+}
+
+#[derive(Serialize, Clone)]
+pub struct ChartBarItem {
+    pub kode: String,
+    pub nama: String,
+    pub arah: String,
+    pub total_nominal: f64,
+    pub jumlah_transaksi: i64,
+}
+
+#[derive(Serialize)]
+pub struct DashboardChartPayload {
+    pub period: String,
+    pub period_label: String,
+    pub arah: String,
+    pub total_pemasukan: f64,
+    pub total_pengeluaran: f64,
+    pub total_transaksi: i64,
+    pub items: Vec<ChartBarItem>,
+}
+
+fn period_date_filter(col: &str, period: &str) -> String {
+    match period {
+        "today" => format!("DATE({col}) = CURDATE()"),
+        "year" => format!("YEAR({col}) = YEAR(CURDATE())"),
+        "all" => "1 = 1".to_string(),
+        _ => format!("YEAR({col}) = YEAR(CURDATE()) AND MONTH({col}) = MONTH(CURDATE())"),
+    }
+}
+
+pub async fn fetch_dashboard_chart(
+    pool: &MySqlPool,
+    period_raw: &str,
+    arah_raw: &str,
+) -> DashboardChartPayload {
+    let (period, period_label) = match period_raw {
+        "today" => ("today", "Hari Ini"),
+        "year" => ("year", "Tahun Ini"),
+        "all" => ("all", "Semua Waktu"),
+        _ => ("month", "Bulan Ini"),
+    };
+    let arah_filter = match arah_raw.to_uppercase().as_str() {
+        "PEMASUKAN" => "PEMASUKAN",
+        "PENGELUARAN" => "PENGELUARAN",
+        _ => "ALL",
+    };
+
+    // 1. Muat master jenis_transaksi aktif agar urutan, nama, kode & arah akurat
+    let master_rows = sqlx::query(
+        "SELECT id, kode, nama, arah, urutan \
+         FROM jenis_transaksi WHERE deleted_at IS NULL AND is_active = 1 \
+         ORDER BY urutan ASC, nama ASC",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    struct Acc {
+        kode: String,
+        nama: String,
+        arah: String,
+        urutan: i32,
+        nominal: f64,
+        trx: i64,
+    }
+
+    let mut by_id: HashMap<u64, Acc> = HashMap::new();
+    for r in master_rows {
+        let id: u64 = r.try_get("id").unwrap_or(0);
+        by_id.insert(
+            id,
+            Acc {
+                kode: r.try_get("kode").unwrap_or_default(),
+                nama: r.try_get("nama").unwrap_or_default(),
+                arah: r.try_get::<String, _>("arah").unwrap_or_else(|_| "PEMASUKAN".to_string()),
+                urutan: r.try_get("urutan").unwrap_or(0),
+                nominal: 0.0,
+                trx: 0,
+            },
+        );
+    }
+
+    let mut has_ledger_rows = false;
+
+    // 2a. Pemasukan dari alokasi pembayaran tagihan siswa
+    let f_bayar = period_date_filter("p.tanggal_bayar", period);
+    let sql_alokasi = format!(
+        "SELECT t.jenis_transaksi_id AS jid, \
+                COALESCE(CAST(SUM(ap.nominal_alokasi) AS DOUBLE), 0) AS total_nom, \
+                COUNT(DISTINCT p.id) AS jml \
+         FROM alokasi_pembayaran ap \
+         JOIN pembayaran p ON p.id = ap.pembayaran_id \
+         JOIN tagihan_siswa t ON t.id = ap.tagihan_id \
+         WHERE p.status = 'POSTED' AND {f_bayar} \
+         GROUP BY t.jenis_transaksi_id"
+    );
+    if let Ok(rows) = sqlx::query(&sql_alokasi).fetch_all(pool).await {
+        for r in rows {
+            let jid: u64 = r.try_get("jid").unwrap_or(0);
+            let nom: f64 = r.try_get("total_nom").unwrap_or(0.0);
+            let jml: i64 = r.try_get("jml").unwrap_or(0);
+            if nom > 0.0 || jml > 0 {
+                has_ledger_rows = true;
+            }
+            if let Some(acc) = by_id.get_mut(&jid) {
+                acc.nominal += nom;
+                acc.trx += jml;
+            }
+        }
+    }
+
+    // 2b. Pemasukan langsung di tabel pembayaran (pemasukan umum / tanpa alokasi tagihan)
+    let sql_pemasukan_direct = format!(
+        "SELECT p.jenis_transaksi_id AS jid, \
+                COALESCE(CAST(SUM(p.total_bayar) AS DOUBLE), 0) AS total_nom, \
+                COUNT(*) AS jml \
+         FROM pembayaran p \
+         WHERE p.status = 'POSTED' AND p.jenis_transaksi_id IS NOT NULL \
+           AND NOT EXISTS (SELECT 1 FROM alokasi_pembayaran ap WHERE ap.pembayaran_id = p.id) \
+           AND {f_bayar} \
+         GROUP BY p.jenis_transaksi_id"
+    );
+    if let Ok(rows) = sqlx::query(&sql_pemasukan_direct).fetch_all(pool).await {
+        for r in rows {
+            let jid: u64 = r.try_get("jid").unwrap_or(0);
+            let nom: f64 = r.try_get("total_nom").unwrap_or(0.0);
+            let jml: i64 = r.try_get("jml").unwrap_or(0);
+            if nom > 0.0 || jml > 0 {
+                has_ledger_rows = true;
+            }
+            if let Some(acc) = by_id.get_mut(&jid) {
+                acc.nominal += nom;
+                acc.trx += jml;
+            }
+        }
+    }
+
+    // 2c. Pengeluaran kas/bank per jenis transaksi
+    let f_keluar = period_date_filter("e.tanggal_transaksi", period);
+    let sql_keluar = format!(
+        "SELECT e.jenis_transaksi_id AS jid, \
+                COALESCE(CAST(SUM(e.nominal) AS DOUBLE), 0) AS total_nom, \
+                COUNT(*) AS jml \
+         FROM pengeluaran e \
+         WHERE e.status = 'POSTED' AND e.jenis_transaksi_id IS NOT NULL AND {f_keluar} \
+         GROUP BY e.jenis_transaksi_id"
+    );
+    if let Ok(rows) = sqlx::query(&sql_keluar).fetch_all(pool).await {
+        for r in rows {
+            let jid: u64 = r.try_get("jid").unwrap_or(0);
+            let nom: f64 = r.try_get("total_nom").unwrap_or(0.0);
+            let jml: i64 = r.try_get("jml").unwrap_or(0);
+            if nom > 0.0 || jml > 0 {
+                has_ledger_rows = true;
+            }
+            if let Some(acc) = by_id.get_mut(&jid) {
+                acc.nominal += nom;
+                acc.trx += jml;
+            }
+        }
+    }
+
+    let mut all_items: Vec<(i32, ChartBarItem)> = by_id
+        .into_values()
+        .map(|a| {
+            (
+                a.urutan,
+                ChartBarItem {
+                    kode: a.kode,
+                    nama: a.nama,
+                    arah: a.arah,
+                    total_nominal: a.nominal,
+                    jumlah_transaksi: a.trx,
+                },
+            )
+        })
+        .collect();
+
+    // 3. Fallback cerdas dari notifikasi_aktivitas bila tabel pembayaran/pengeluaran masih kosong
+    if !has_ledger_rows {
+        let f_notif = period_date_filter("occurred_at", period);
+        let sql_notif = format!(
+            "SELECT tipe_aktivitas, \
+                    COALESCE(CAST(SUM(nominal) AS DOUBLE), 0) AS total_nom, \
+                    COUNT(*) AS jml \
+             FROM notifikasi_aktivitas \
+             WHERE {f_notif} \
+             GROUP BY tipe_aktivitas \
+             ORDER BY total_nom DESC"
+        );
+        if let Ok(rows) = sqlx::query(&sql_notif).fetch_all(pool).await {
+            for r in rows {
+                let tipe: String = r.try_get("tipe_aktivitas").unwrap_or_default();
+                let nom: f64 = r.try_get("total_nom").unwrap_or(0.0);
+                let jml: i64 = r.try_get("jml").unwrap_or(0);
+                if tipe.trim().is_empty() {
+                    continue;
+                }
+                let upper = tipe.to_uppercase();
+                let arah = if upper.contains("KELUAR") || upper.contains("BELANJA") || upper.contains("BIAYA") {
+                    "PENGELUARAN"
+                } else {
+                    "PEMASUKAN"
+                };
+                if let Some((_, existing)) = all_items.iter_mut().find(|(_, it)| {
+                    it.kode.eq_ignore_ascii_case(&tipe) || it.nama.eq_ignore_ascii_case(&tipe)
+                }) {
+                    existing.total_nominal += nom;
+                    existing.jumlah_transaksi += jml;
+                } else {
+                    all_items.push((
+                        999,
+                        ChartBarItem {
+                            kode: upper.clone(),
+                            nama: tipe.replace('_', " "),
+                            arah: arah.to_string(),
+                            total_nominal: nom,
+                            jumlah_transaksi: jml,
+                        },
+                    ));
+                }
+            }
+        }
+    }
+
+    let mut total_pemasukan = 0.0_f64;
+    let mut total_pengeluaran = 0.0_f64;
+    let mut total_transaksi = 0_i64;
+    for (_, it) in &all_items {
+        if it.arah == "PENGELUARAN" {
+            total_pengeluaran += it.total_nominal;
+        } else {
+            total_pemasukan += it.total_nominal;
+        }
+        total_transaksi += it.jumlah_transaksi;
+    }
+
+    // Filter arah + urutkan nominal tertinggi dulu agar grafik langsung fokus
+    let mut filtered: Vec<(i32, ChartBarItem)> = all_items
+        .into_iter()
+        .filter(|(_, it)| arah_filter == "ALL" || it.arah == arah_filter)
+        .collect();
+
+    filtered.sort_by(|a, b| {
+        b.1.total_nominal
+            .partial_cmp(&a.1.total_nominal)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.0.cmp(&b.0))
+            .then_with(|| a.1.nama.cmp(&b.1.nama))
+    });
+
+    let items: Vec<ChartBarItem> = filtered.into_iter().take(10).map(|(_, it)| it).collect();
+
+    DashboardChartPayload {
+        period: period.to_string(),
+        period_label: period_label.to_string(),
+        arah: arah_filter.to_string(),
+        total_pemasukan,
+        total_pengeluaran,
+        total_transaksi,
+        items,
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ChartQuery {
+    pub period: Option<String>,
+    pub arah: Option<String>,
+}
+
+pub async fn dashboard_chart(
+    State(state): State<AppState>,
+    Query(q): Query<ChartQuery>,
+) -> impl IntoResponse {
+    let payload = fetch_dashboard_chart(
+        &state.pool,
+        q.period.as_deref().unwrap_or("month"),
+        q.arah.as_deref().unwrap_or("ALL"),
+    )
+    .await;
+    Json(json!({
+        "status": "success",
+        "server_time": Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        "chart": payload,
     }))
 }

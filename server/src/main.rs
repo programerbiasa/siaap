@@ -125,6 +125,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/v1/desktop/latest", get(api::desktop_latest))
         .route("/api/v1/desktop/download", get(api::desktop_download))
         .route("/api/v1/notifications/feed", get(api::notifications_feed))
+        .route("/api/v1/dashboard/chart", get(api::dashboard_chart))
         // Aset Statis Lokal (CSS/JS/Upload Logo)
         .nest_service("/assets", ServeDir::new(config.static_dir.join("assets")))
         .nest_service("/uploads", ServeDir::new(config.static_dir.join("uploads")))

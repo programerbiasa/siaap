@@ -1,3 +1,4 @@
+use crate::api::fetch_dashboard_chart;
 use crate::auth::{base_context, current_user, render_html, role_label, set_flash, take_flash, AuthUser};
 use crate::branding::{get_setting, record_audit, upsert_setting};
 use crate::state::{hash_password, AppState};
@@ -23,13 +24,6 @@ async fn require_operator(state: &AppState, jar: &CookieJar) -> Result<AuthUser,
 }
 
 #[derive(Serialize)]
-struct SignatoryRow {
-    nama_lengkap: String,
-    jabatan: String,
-    nip_niy: String,
-}
-
-#[derive(Serialize)]
 struct NotifRow {
     id: u64,
     tipe_aktivitas: String,
@@ -49,50 +43,11 @@ pub async fn dashboard(State(state): State<AppState>, jar: CookieJar) -> Respons
     let (jar, flash) = take_flash(jar);
     let mut ctx = base_context(&state, Some(&user), "dashboard", flash).await;
 
-    let users_active: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE is_active = 1 AND deleted_at IS NULL")
-        .fetch_one(&state.pool).await.unwrap_or(0);
-    let rekening_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM rekening_kas_bank WHERE is_active = 1 AND deleted_at IS NULL")
-        .fetch_one(&state.pool).await.unwrap_or(0);
-    let saldo_awal_sum: f64 = sqlx::query_scalar("SELECT COALESCE(CAST(SUM(saldo_awal) AS DOUBLE), 0) FROM rekening_kas_bank WHERE is_active = 1 AND deleted_at IS NULL")
-        .fetch_one(&state.pool).await.unwrap_or(0.0);
-    let jenis_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM jenis_transaksi WHERE is_active = 1 AND deleted_at IS NULL")
-        .fetch_one(&state.pool).await.unwrap_or(0);
-    let coa_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM coa_accounts WHERE is_active = 1 AND deleted_at IS NULL")
-        .fetch_one(&state.pool).await.unwrap_or(0);
-    let siswa_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM siswa WHERE status = 'AKTIF' AND deleted_at IS NULL")
-        .fetch_one(&state.pool).await.unwrap_or(0);
-    let sync_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sync_logs")
-        .fetch_one(&state.pool).await.unwrap_or(0);
-
-    let fetch_sig = |role_name: &'static str| {
-        let pool = state.pool.clone();
-        async move {
-            sqlx::query(
-                "SELECT nama_lengkap, COALESCE(jabatan, '') AS jabatan, COALESCE(nip_niy, '') AS nip_niy \
-                 FROM users WHERE role = ? AND is_active = 1 AND deleted_at IS NULL \
-                 ORDER BY is_default_signatory DESC, id ASC LIMIT 1",
-            )
-            .bind(role_name)
-            .fetch_optional(&pool)
-            .await
-            .ok()
-            .flatten()
-            .map(|r| SignatoryRow {
-                nama_lengkap: r.try_get("nama_lengkap").unwrap_or_default(),
-                jabatan: r.try_get("jabatan").unwrap_or_default(),
-                nip_niy: r.try_get("nip_niy").unwrap_or_default(),
-            })
-        }
-    };
-
-    let kepsek = fetch_sig("kepsek").await;
-    let ketua_yayasan = fetch_sig("ketua_yayasan").await;
-
     let notif_rows = sqlx::query(
         "SELECT id, tipe_aktivitas, judul, COALESCE(ringkasan, '') AS ringkasan, \
                 CAST(nominal AS DOUBLE) AS nominal, COALESCE(rekening_nama, '-') AS rekening_nama, \
                 operator_name, source_channel, DATE_FORMAT(occurred_at, '%Y-%m-%d %H:%i:%s') AS occurred_at \
-         FROM notifikasi_aktivitas ORDER BY id DESC LIMIT 15",
+         FROM notifikasi_aktivitas ORDER BY id DESC LIMIT 30",
     )
     .fetch_all(&state.pool)
     .await
@@ -113,18 +68,11 @@ pub async fn dashboard(State(state): State<AppState>, jar: CookieJar) -> Respons
         })
         .collect();
     let latest_notif_id = notifs.first().map(|n| n.id).unwrap_or(0);
+    let initial_chart = fetch_dashboard_chart(&state.pool, "month", "ALL").await;
 
-    ctx.insert("users_active", &users_active);
-    ctx.insert("rekening_count", &rekening_count);
-    ctx.insert("saldo_awal_sum", &saldo_awal_sum);
-    ctx.insert("jenis_count", &jenis_count);
-    ctx.insert("coa_count", &coa_count);
-    ctx.insert("siswa_count", &siswa_count);
-    ctx.insert("sync_count", &sync_count);
-    ctx.insert("kepsek", &kepsek);
-    ctx.insert("ketua_yayasan", &ketua_yayasan);
     ctx.insert("notifications_json", &serde_json::to_string(&notifs).unwrap_or_else(|_| "[]".to_string()));
     ctx.insert("latest_notif_id", &latest_notif_id);
+    ctx.insert("chart_json", &serde_json::to_string(&initial_chart).unwrap_or_else(|_| "{}".to_string()));
 
     (jar, render_html(&state, "dashboard.html", &ctx)).into_response()
 }
