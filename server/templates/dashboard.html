@@ -93,128 +93,145 @@
   }
 </style>
 
-<div
-  class="dash-grid"
-  x-data="{
-    items: {{ notifications_json | safe }},
-    latestId: {{ latest_notif_id }},
-    chart: {{ chart_json | safe }},
-    period: 'month',
-    arah: 'ALL',
-    feedQuery: '',
-    hoveredIdx: -1,
-    loadingChart: false,
-    lastChecked: 'Baru saja',
+<script id="siaap-notifs-data" type="application/json">{{ notifications_json | safe }}</script>
+<script id="siaap-chart-data" type="application/json">{{ chart_json | safe }}</script>
+<script>
+  window.siaapDashboard = function () {
+    const parseJsonScript = (id, fallback) => {
+      try {
+        const el = document.getElementById(id);
+        return el ? JSON.parse(el.textContent || '') : fallback;
+      } catch (e) {
+        return fallback;
+      }
+    };
+    const basePath = "{{ base_path }}";
 
-    formatRupiah(val) {
-      return 'Rp ' + Math.round(Number(val || 0)).toLocaleString('id-ID');
-    },
-    formatShort(val) {
-      const n = Number(val || 0);
-      if (n >= 1000000000) return (n / 1000000000).toFixed(1).replace(/\.0$/, '') + ' M';
-      if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + ' jt';
-      if (n >= 1000) return (n / 1000).toFixed(0) + ' rb';
-      return String(Math.round(n));
-    },
-    chartItems() {
-      return (this.chart && Array.isArray(this.chart.items)) ? this.chart.items : [];
-    },
-    chartTotalNominal() {
-      return this.chartItems().reduce((acc, it) => acc + Number(it.total_nominal || 0), 0);
-    },
-    niceCeiling() {
-      const maxVal = Math.max(0, ...this.chartItems().map(i => Number(i.total_nominal || 0)));
-      if (maxVal <= 0) return 1000000;
-      const mag = Math.pow(10, Math.floor(Math.log10(maxVal)));
-      const norm = maxVal / mag;
-      let step = 1;
-      if (norm <= 1.2) step = 1.2;
-      else if (norm <= 1.5) step = 1.5;
-      else if (norm <= 2) step = 2;
-      else if (norm <= 2.5) step = 2.5;
-      else if (norm <= 3) step = 3;
-      else if (norm <= 4) step = 4;
-      else if (norm <= 5) step = 5;
-      else if (norm <= 6) step = 6;
-      else if (norm <= 8) step = 8;
-      else step = 10;
-      return step * mag;
-    },
-    barHeightPct(val) {
-      const n = Number(val || 0);
-      if (n <= 0) return 0;
-      return Math.max(4, Math.min(100, (n / this.niceCeiling()) * 100));
-    },
-    sharePct(val) {
-      const tot = this.chartTotalNominal();
-      if (tot <= 0) return '0%';
-      return ((Number(val || 0) / tot) * 100).toFixed(1) + '%';
-    },
-    activeItem() {
-      const list = this.chartItems();
-      if (this.hoveredIdx >= 0 && this.hoveredIdx < list.length) return list[this.hoveredIdx];
-      return null;
-    },
-    isExpenseNotif(item) {
-      const t = String(item.tipe_aktivitas || '').toUpperCase();
-      return t.includes('KELUAR') || t.includes('BELANJA') || t.includes('BIAYA');
-    },
-    filteredFeed() {
-      const q = this.feedQuery.trim().toLowerCase();
-      if (!q) return this.items;
-      return this.items.filter(it =>
-        String(it.judul || '').toLowerCase().includes(q) ||
-        String(it.ringkasan || '').toLowerCase().includes(q) ||
-        String(it.tipe_aktivitas || '').toLowerCase().includes(q) ||
-        String(it.operator_name || '').toLowerCase().includes(q) ||
-        String(it.rekening_nama || '').toLowerCase().includes(q)
-      );
-    },
-    async loadChart(p, a) {
-      this.period = p || this.period;
-      this.arah = a || this.arah;
-      this.loadingChart = true;
-      try {
-        const res = await fetch('{{ base_path }}/api/v1/dashboard/chart?period=' + encodeURIComponent(this.period) + '&arah=' + encodeURIComponent(this.arah));
-        if (res.ok) {
-          const data = await res.json();
-          if (data.chart) {
-            this.chart = data.chart;
-            this.hoveredIdx = -1;
-          }
-        }
-      } catch (e) {}
-      this.loadingChart = false;
-    },
-    async pollAll() {
-      try {
-        const [feedRes, chartRes] = await Promise.all([
-          fetch('{{ base_path }}/api/v1/notifications/feed?after_id=' + this.latestId),
-          fetch('{{ base_path }}/api/v1/dashboard/chart?period=' + encodeURIComponent(this.period) + '&arah=' + encodeURIComponent(this.arah))
-        ]);
-        if (feedRes.ok) {
-          const fData = await feedRes.json();
-          if (fData.items && fData.items.length > 0) {
-            const seen = new Set(this.items.map(i => i.id));
-            const fresh = fData.items.filter(i => !seen.has(i.id));
-            if (fresh.length > 0) {
-              this.items = [...fresh, ...this.items].slice(0, 40);
+    return {
+      items: parseJsonScript('siaap-notifs-data', []),
+      latestId: {{ latest_notif_id }},
+      chart: parseJsonScript('siaap-chart-data', { period: 'month', period_label: 'Bulan Ini', arah: 'ALL', total_pemasukan: 0, total_pengeluaran: 0, total_transaksi: 0, items: [] }),
+      period: 'month',
+      arah: 'ALL',
+      feedQuery: '',
+      hoveredIdx: -1,
+      loadingChart: false,
+      lastChecked: 'Baru saja',
+
+      formatRupiah(val) {
+        return 'Rp ' + Math.round(Number(val || 0)).toLocaleString('id-ID');
+      },
+      formatShort(val) {
+        const n = Number(val || 0);
+        if (n >= 1000000000) return (n / 1000000000).toFixed(1).replace(/\.0$/, '') + ' M';
+        if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + ' jt';
+        if (n >= 1000) return (n / 1000).toFixed(0) + ' rb';
+        return String(Math.round(n));
+      },
+      chartItems() {
+        return (this.chart && Array.isArray(this.chart.items)) ? this.chart.items : [];
+      },
+      chartTotalNominal() {
+        return this.chartItems().reduce((acc, it) => acc + Number(it.total_nominal || 0), 0);
+      },
+      niceCeiling() {
+        const vals = this.chartItems().map((i) => Number(i.total_nominal || 0));
+        const maxVal = vals.length ? Math.max(0, ...vals) : 0;
+        if (maxVal <= 0) return 1000000;
+        const mag = Math.pow(10, Math.floor(Math.log10(maxVal)));
+        const norm = maxVal / mag;
+        let step = 1;
+        if (norm <= 1.2) step = 1.2;
+        else if (norm <= 1.5) step = 1.5;
+        else if (norm <= 2) step = 2;
+        else if (norm <= 2.5) step = 2.5;
+        else if (norm <= 3) step = 3;
+        else if (norm <= 4) step = 4;
+        else if (norm <= 5) step = 5;
+        else if (norm <= 6) step = 6;
+        else if (norm <= 8) step = 8;
+        else step = 10;
+        return step * mag;
+      },
+      barHeightPct(val) {
+        const n = Number(val || 0);
+        if (n <= 0) return 0;
+        return Math.max(4, Math.min(100, (n / this.niceCeiling()) * 100));
+      },
+      sharePct(val) {
+        const tot = this.chartTotalNominal();
+        if (tot <= 0) return '0%';
+        return ((Number(val || 0) / tot) * 100).toFixed(1) + '%';
+      },
+      activeItem() {
+        const list = this.chartItems();
+        if (this.hoveredIdx >= 0 && this.hoveredIdx < list.length) return list[this.hoveredIdx];
+        return null;
+      },
+      isExpenseNotif(item) {
+        const t = String(item.tipe_aktivitas || '').toUpperCase();
+        return t.includes('KELUAR') || t.includes('BELANJA') || t.includes('BIAYA');
+      },
+      filteredFeed() {
+        const q = this.feedQuery.trim().toLowerCase();
+        if (!q) return this.items;
+        return this.items.filter((it) =>
+          String(it.judul || '').toLowerCase().includes(q) ||
+          String(it.ringkasan || '').toLowerCase().includes(q) ||
+          String(it.tipe_aktivitas || '').toLowerCase().includes(q) ||
+          String(it.operator_name || '').toLowerCase().includes(q) ||
+          String(it.rekening_nama || '').toLowerCase().includes(q)
+        );
+      },
+      async loadChart(p, a) {
+        this.period = p || this.period;
+        this.arah = a || this.arah;
+        this.loadingChart = true;
+        try {
+          const url = basePath + '/api/v1/dashboard/chart?period=' + encodeURIComponent(this.period) + '&arah=' + encodeURIComponent(this.arah);
+          const res = await fetch(url);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.chart) {
+              this.chart = data.chart;
+              this.hoveredIdx = -1;
             }
-            this.latestId = fData.latest_id;
           }
-        }
-        if (chartRes.ok) {
-          const cData = await chartRes.json();
-          if (cData.chart) this.chart = cData.chart;
-        }
-        this.lastChecked = new Date().toLocaleTimeString('id-ID');
-      } catch (e) {}
-    },
-    init() {
-      setInterval(() => this.pollAll(), 12000);
-    }
-  }"
->
+        } catch (e) {}
+        this.loadingChart = false;
+      },
+      async pollAll() {
+        try {
+          const [feedRes, chartRes] = await Promise.all([
+            fetch(basePath + '/api/v1/notifications/feed?after_id=' + this.latestId),
+            fetch(basePath + '/api/v1/dashboard/chart?period=' + encodeURIComponent(this.period) + '&arah=' + encodeURIComponent(this.arah))
+          ]);
+          if (feedRes.ok) {
+            const fData = await feedRes.json();
+            if (fData.items && fData.items.length > 0) {
+              const seen = new Set(this.items.map((i) => i.id));
+              const fresh = fData.items.filter((i) => !seen.has(i.id));
+              if (fresh.length > 0) {
+                this.items = [...fresh, ...this.items].slice(0, 40);
+              }
+              this.latestId = fData.latest_id;
+            }
+          }
+          if (chartRes.ok) {
+            const cData = await chartRes.json();
+            if (cData.chart) this.chart = cData.chart;
+          }
+          this.lastChecked = new Date().toLocaleTimeString('id-ID');
+        } catch (e) {}
+      },
+      init() {
+        setInterval(() => this.pollAll(), 12000);
+      }
+    };
+  };
+</script>
+
+<div class="dash-grid" x-data="siaapDashboard()">
   {# KIRI (7 KOLOM): BAR CHART BERDASARKAN JENIS TRANSAKSI #}
   <section class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
     <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
@@ -230,16 +247,16 @@
         <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
           <button type="button" @click="loadChart('today', arah)"
             :class="period === 'today' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
-            class="px-2.5 py-1 rounded-lg transition">Hari Ini</button>
+            class="px-2.5 py-1 rounded-lg transition cursor-pointer">Hari Ini</button>
           <button type="button" @click="loadChart('month', arah)"
             :class="period === 'month' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
-            class="px-2.5 py-1 rounded-lg transition">Bulan Ini</button>
+            class="px-2.5 py-1 rounded-lg transition cursor-pointer">Bulan Ini</button>
           <button type="button" @click="loadChart('year', arah)"
             :class="period === 'year' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
-            class="px-2.5 py-1 rounded-lg transition">Tahun Ini</button>
+            class="px-2.5 py-1 rounded-lg transition cursor-pointer">Tahun Ini</button>
           <button type="button" @click="loadChart('all', arah)"
             :class="period === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
-            class="px-2.5 py-1 rounded-lg transition">Semua</button>
+            class="px-2.5 py-1 rounded-lg transition cursor-pointer">Semua</button>
         </div>
       </div>
     </div>
@@ -249,13 +266,13 @@
       <div class="inline-flex items-center gap-1.5 text-xs font-semibold">
         <button type="button" @click="loadChart(period, 'ALL')"
           :class="arah === 'ALL' ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'"
-          class="px-3 py-1 rounded-full transition">Semua Arah</button>
+          class="px-3 py-1 rounded-full transition cursor-pointer">Semua Arah</button>
         <button type="button" @click="loadChart(period, 'PEMASUKAN')"
           :class="arah === 'PEMASUKAN' ? 'bg-emerald-600 text-white' : 'bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50'"
-          class="px-3 py-1 rounded-full transition">Pemasukan</button>
+          class="px-3 py-1 rounded-full transition cursor-pointer">Pemasukan</button>
         <button type="button" @click="loadChart(period, 'PENGELUARAN')"
           :class="arah === 'PENGELUARAN' ? 'bg-rose-600 text-white' : 'bg-white text-rose-700 border border-rose-200 hover:bg-rose-50'"
-          class="px-3 py-1 rounded-full transition">Pengeluaran</button>
+          class="px-3 py-1 rounded-full transition cursor-pointer">Pengeluaran</button>
       </div>
 
       <div class="flex flex-wrap items-center gap-4 text-xs">
@@ -277,7 +294,6 @@
 
     {# Area Bar Chart Utama #}
     <div class="p-5">
-      {# Detail Hover Bar (Stabil, tidak bikin layout loncat) #}
       <div class="mb-3 min-h-[36px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
         <template x-if="activeItem()">
           <div class="flex flex-wrap items-center justify-between w-full gap-2">
@@ -306,7 +322,6 @@
         </template>
       </div>
 
-      {# State Kosong bila belum ada jenis transaksi & belum ada aktivitas #}
       <template x-if="chartItems().length === 0">
         <div class="py-12 px-4 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
           <div class="mx-auto mb-3 flex items-end justify-center gap-2 h-14 opacity-45">
@@ -322,13 +337,11 @@
         </div>
       </template>
 
-      {# Vertical Bar Chart #}
       <template x-if="chartItems().length > 0">
         <div>
           <div class="overflow-x-auto pb-2">
             <div class="min-w-[440px]">
               <div class="bar-stage">
-                {# 5 Garis Grid Y (100%, 75%, 50%, 25%, 0%) #}
                 <template x-for="step in [1, 0.75, 0.5, 0.25, 0]" :key="step">
                   <div class="grid-line" :style="'bottom:' + (step * 100) + '%'"></div>
                 </template>
@@ -336,7 +349,6 @@
                   <div class="grid-label" :style="'bottom:' + (step * 100) + '%'" x-text="formatShort(niceCeiling() * step)"></div>
                 </template>
 
-                {# Batang per Jenis Transaksi #}
                 <template x-for="(bar, idx) in chartItems()" :key="bar.kode + '-' + idx">
                   <div
                     class="bar-col"
@@ -359,7 +371,6 @@
                 </template>
               </div>
 
-              {# Label Sumbu X di Bawah Batang #}
               <div class="flex items-start gap-[14px] pl-[64px] pr-[12px] pt-2.5 border-t border-slate-200">
                 <template x-for="(bar, idx) in chartItems()" :key="'x-' + bar.kode + '-' + idx">
                   <div
@@ -380,7 +391,6 @@
             </div>
           </div>
 
-          {# Ringkasan Ranking Jenis Transaksi di Bawah Grafik #}
           <div class="mt-4 pt-4 border-t border-slate-100">
             <div class="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-2">
               <span>Rincian Jenis Transaksi</span>

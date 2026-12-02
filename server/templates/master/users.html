@@ -3,37 +3,42 @@
 {% block header %}Master User &amp; Pejabat Penanda Tangan Laporan{% endblock %}
 
 {% block content %}
-<div x-data="{
-    openAdd: false,
-    openEdit: false,
-    addForm: { username: '', role: 'admin_tu', nama_lengkap: '', jabatan: '', nip_niy: '', is_default_signatory: false, is_active: true },
-    editForm: { id: '', username: '', role: 'admin_tu', nama_lengkap: '', jabatan: '', nip_niy: '', is_default_signatory: false, is_active: true },
-    openAddModal() {
+<script>
+  window.siaapUsersPage = function () {
+    return {
+      openAdd: false,
+      openEdit: false,
+      addForm: { username: '', role: 'admin_tu', nama_lengkap: '', jabatan: '', nip_niy: '', is_default_signatory: false, is_active: true },
+      editForm: { id: '', username: '', role: 'admin_tu', nama_lengkap: '', jabatan: '', nip_niy: '', is_default_signatory: false, is_active: true },
+      openAddModal() {
         this.addForm = { username: '', role: 'admin_tu', nama_lengkap: '', jabatan: '', nip_niy: '', is_default_signatory: false, is_active: true };
         this.openAdd = true;
         this.$nextTick(() => {
-            if (this.$refs.addPassword) this.$refs.addPassword.value = '';
-            if (this.$refs.addPin) this.$refs.addPin.value = '';
+          if (this.$refs.addPassword) this.$refs.addPassword.value = '';
+          if (this.$refs.addPin) this.$refs.addPin.value = '';
         });
-    },
-    openEditModal(el) {
+      },
+      openEditModal(el) {
         this.editForm = {
-            id: el.dataset.id,
-            username: el.dataset.username,
-            role: el.dataset.role,
-            nama_lengkap: el.dataset.nama,
-            jabatan: el.dataset.jabatan || '',
-            nip_niy: el.dataset.nip || '',
-            is_default_signatory: el.dataset.sig === 'true',
-            is_active: el.dataset.active === 'true'
+          id: el.dataset.id,
+          username: el.dataset.username,
+          role: el.dataset.role,
+          nama_lengkap: el.dataset.nama,
+          jabatan: el.dataset.jabatan || '',
+          nip_niy: el.dataset.nip || '',
+          is_default_signatory: el.dataset.sig === 'true',
+          is_active: el.dataset.active === 'true'
         };
         this.openEdit = true;
         this.$nextTick(() => {
-            if (this.$refs.editPassword) this.$refs.editPassword.value = '';
-            if (this.$refs.editPin) this.$refs.editPin.value = '';
+          if (this.$refs.editPassword) this.$refs.editPassword.value = '';
+          if (this.$refs.editPin) this.$refs.editPin.value = '';
         });
-    }
-}">
+      }
+    };
+  };
+</script>
+<div x-data="siaapUsersPage()">
     <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
         <p class="text-sm text-slate-600">
             Kelola akun <strong>Admin TU</strong>, <strong>Kepsek</strong>, <strong>Ketua Yayasan</strong>, dan <strong>SuperAdmin</strong>.
