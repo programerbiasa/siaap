@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Kuitansi {{ nomor_kuitansi }} — {{ branding.instansi }}</title>
+    <style>
+        @page { size: A5 landscape; margin: 10mm; }
+        body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 18px; background: #f8fafc; font-size: 12px; }
+        .sheet { max-width: 720px; margin: 0 auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px 24px; }
+        .no-print { max-width: 720px; margin: 0 auto 12px; display: flex; justify-content: space-between; align-items: center; }
+        .btn { padding: 8px 14px; border-radius: 8px; border: 0; font-weight: 700; font-size: 12px; cursor: pointer; text-decoration: none; }
+        .btn-print { background: #059669; color: #fff; }
+        .btn-back { background: #e2e8f0; color: #1e293b; }
+        .kop { display: flex; align-items: center; gap: 14px; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; }
+        .kop img { height: 54px; width: 54px; object-fit: contain; }
+        .kop h1 { margin: 0; font-size: 16px; text-transform: uppercase; }
+        .kop p { margin: 2px 0 0; font-size: 11px; color: #475569; }
+        .meta { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; }
+        .badge-lunas { background: #d1fae5; color: #065f46; }
+        .badge-cicil { background: #fef3c7; color: #92400e; }
+        .badge-alumni { background: #dcfce7; color: #166534; }
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        th, td { border: 1px solid #cbd5e1; padding: 7px 10px; }
+        th { background: #f1f5f9; text-align: left; font-size: 11px; }
+        .num { text-align: right; font-variant-numeric: tabular-nums; }
+        .total-row td { font-weight: 700; background: #ecfdf5; color: #065f46; font-size: 13px; }
+        .foot { display: flex; justify-content: space-between; margin-top: 22px; font-size: 11px; }
+        .sig { text-align: center; min-width: 180px; }
+        .sig-space { height: 48px; }
+        @media print {
+            body { background: #fff; padding: 0; }
+            .sheet { border: 0; padding: 0; max-width: none; }
+            .no-print { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="no-print">
+        <a href="{{ base_path }}/pembayaran" class="btn btn-back">&larr; Kembali ke Pembayaran</a>
+        <button type="button" onclick="window.print()" class="btn btn-print">Cetak / Simpan PDF</button>
+    </div>
+
+    <div class="sheet">
+        <div class="kop">
+            {% if branding.logo_url %}
+                <img src="{{ branding.logo_url }}" alt="Logo">
+            {% endif %}
+            <div style="flex:1">
+                <div style="font-size:10px; font-weight:700; color:#475569; text-transform:uppercase;">{{ branding.yayasan }}</div>
+                <h1>{{ branding.instansi }}</h1>
+                <p>{{ branding.alamat | default(value="Kuitansi Resmi Pembayaran Sekolah") }}</p>
+            </div>
+            <div style="text-align:right">
+                <div style="font-weight:700; font-size:14px;">KUITANSI PEMBAYARAN</div>
+                <div style="font-family:monospace; font-size:11px; color:#475569;">{{ nomor_kuitansi }}</div>
+            </div>
+        </div>
+
+        <div class="meta">
+            <div>
+                <div><strong>Nama Siswa:</strong> {{ siswa_nama }}
+                    {% if is_alumni_tk %}<span class="badge badge-alumni">Alumni TK</span>{% endif %}
+                </div>
+                <div><strong>NIS / Kelas:</strong> {{ siswa_nis }} / {{ kelas_nama }}</div>
+            </div>
+            <div style="text-align:right">
+                <div><strong>Tanggal:</strong> {{ tanggal_bayar }}</div>
+                <div><strong>Metode:</strong> {{ metode_nama }}</div>
+                <div style="margin-top:4px;">
+                    {% if tagihan_status == 'PAID' %}
+                        <span class="badge badge-lunas">LUNAS</span>
+                    {% else %}
+                        <span class="badge badge-cicil">CICILAN (SISA: {{ sisa_tagihan | rupiah }})</span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Uraian Pembayaran</th>
+                    <th>Periode</th>
+                    <th class="num">Nominal</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>{{ jenis_nama }} (Tarif Normal)</td>
+                    <td>{{ periode_label }}</td>
+                    <td class="num">{{ nominal_awal | rupiah }}</td>
+                </tr>
+                {% if diskon_snapshot > 0 %}
+                <tr>
+                    <td>{{ keterangan_diskon | default(value="Potongan Alumni TK") }}</td>
+                    <td>Potongan</td>
+                    <td class="num" style="color:#047857;">- {{ diskon_snapshot | rupiah }}</td>
+                </tr>
+                {% endif %}
+                <tr>
+                    <td colspan="2">Total Tagihan Setelah Potongan</td>
+                    <td class="num"><strong>{{ nominal_netto | rupiah }}</strong></td>
+                </tr>
+                <tr class="total-row">
+                    <td colspan="2">DIBAYAR PADA KUITANSI INI</td>
+                    <td class="num">{{ nominal_bayar | rupiah }}</td>
+                </tr>
+                <tr>
+                    <td colspan="2">Total Terbayar s.d. Saat Ini / Sisa Tagihan</td>
+                    <td class="num">{{ total_terbayar | rupiah }} / <strong>{{ sisa_tagihan | rupiah }}</strong></td>
+                </tr>
+            </tbody>
+        </table>
+
+        {% if keterangan %}
+            <div style="margin-top:8px; font-size:11px; color:#475569;"><strong>Catatan:</strong> {{ keterangan }}</div>
+        {% endif %}
+
+        <div class="foot">
+            <div style="color:#64748b;">
+                Simpan kuitansi ini sebagai bukti pembayaran yang sah.<br>
+                Dicetak melalui {{ branding.display_name }}.
+            </div>
+            <div class="sig">
+                <div>{{ branding.kota_cetak }}, {{ tanggal_bayar }}</div>
+                <div>Petugas Penerima</div>
+                <div class="sig-space"></div>
+                <div><strong>{{ operator_name }}</strong></div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

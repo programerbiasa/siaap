@@ -1,6 +1,7 @@
 mod api;
 mod auth;
 mod branding;
+mod pembayaran;
 mod reports;
 mod state;
 mod updater;
@@ -46,6 +47,9 @@ async fn main() -> anyhow::Result<()> {
         .connect(&database_url)
         .await?;
 
+    // Pastikan kolom Alumni TK, Potongan Alumni TK, serta default kas/metode/TA siap pakai
+    pembayaran::ensure_spp_schema_and_defaults(&pool).await;
+
     let mut tera = Tera::new("templates/**/*")?;
     tera.autoescape_on(vec![".html", ".htm", ".xml"]);
     tera.register_filter("rupiah", tera_rupiah_filter);
@@ -82,6 +86,13 @@ async fn main() -> anyhow::Result<()> {
         .route("/login", get(auth::show_login).post(auth::handle_login))
         .route("/logout", post(auth::handle_logout))
         .route("/dashboard", get(web_master::dashboard))
+        // Pembayaran SPP, Potongan Alumni TK, Cicilan & Kuitansi
+        .route("/pembayaran", get(pembayaran::index))
+        .route("/pembayaran/tagihan", post(pembayaran::create_tagihan))
+        .route("/pembayaran/generate-massal", post(pembayaran::generate_massal))
+        .route("/pembayaran/bayar", post(pembayaran::bayar_tagihan))
+        .route("/pembayaran/tagihan/{id}/batal", post(pembayaran::batal_tagihan))
+        .route("/pembayaran/kuitansi/{id}", get(pembayaran::cetak_kuitansi))
         // Master Identitas & Logo
         .route("/master/branding", get(web_master::branding_edit).post(web_master::branding_update))
         // Master User & Pejabat Penanda Tangan
@@ -91,8 +102,9 @@ async fn main() -> anyhow::Result<()> {
         // Master Rekening Kas & Bank
         .route("/master/rekening", get(web_master::rekening_index).post(web_master::rekening_store))
         .route("/master/rekening/{id}/archive", post(web_master::rekening_archive))
-        // Master Jenis Transaksi
+        // Master Jenis Pembayaran
         .route("/master/jenis-transaksi", get(web_master::jenis_index).post(web_master::jenis_store))
+        .route("/master/jenis-transaksi/{id}/update", post(web_master::jenis_update))
         .route("/master/jenis-transaksi/{id}/archive", post(web_master::jenis_archive))
         // Master Akademik (Tahun Ajaran, Kelas, Kategori Siswa, Asal Sekolah)
         .route("/master/akademik", get(web_master::akademik_index))
@@ -100,12 +112,17 @@ async fn main() -> anyhow::Result<()> {
         .route("/master/akademik/kelas", post(web_master::kelas_store))
         .route("/master/akademik/kategori", post(web_master::kategori_store))
         .route("/master/akademik/asal-sekolah", post(web_master::asal_store))
-        // Master Siswa (+ Impor & Ekspor .xlsx)
+        // Master Siswa (+ Alumni TK, Edit, Impor & Ekspor .xlsx)
         .route("/master/siswa", get(web_master::siswa_index).post(web_master::siswa_store))
+        .route("/master/siswa/{id}/update", post(web_master::siswa_update))
         .route("/master/siswa/{id}/archive", post(web_master::siswa_archive))
         .route("/master/siswa/import-xlsx", post(web_master::siswa_import_xlsx))
         .route("/master/siswa/export-xlsx", get(reports::export_siswa_xlsx))
-        // Master COA & Pagu RKAS (+ Ekspor .xlsx & Cetak PDF Print-Ready)
+        // Laporan Pembayaran SPP & Tunggakan Siswa (Web, Excel .xlsx, Print PDF)
+        .route("/laporan/pembayaran", get(reports::laporan_pembayaran_index))
+        .route("/laporan/pembayaran-xlsx", get(reports::export_pembayaran_xlsx))
+        .route("/laporan/pembayaran-cetak", get(reports::print_pembayaran_report))
+        // Master COA & Pagu RKAS (tetap tersedia di belakang layar bila diperlukan)
         .route("/master/coa", get(web_master::coa_index).post(web_master::coa_store))
         .route("/master/coa/{id}/archive", post(web_master::coa_archive))
         .route("/laporan/rkas-xlsx", get(reports::export_rkas_xlsx))

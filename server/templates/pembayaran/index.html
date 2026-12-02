@@ -1,0 +1,400 @@
+{% extends "layout.html" %}
+{% block title %}Pembayaran SPP{% endblock %}
+{% block header %}Pembayaran SPP, Potongan Alumni TK &amp; Cicilan{% endblock %}
+
+{% block content %}
+<script>
+  window.siaapPembayaranPage = function () {
+    return {
+      openBuat: false,
+      openMassal: false,
+      openBayar: false,
+      payForm: {
+        tagihan_id: '',
+        siswa_nama: '',
+        jenis_nama: '',
+        periode: '',
+        netto: 0,
+        terbayar: 0,
+        sisa: 0,
+        bisa_dicicil: true,
+        nominal_bayar: 0,
+        keterangan: ''
+      },
+      formatRupiah(v) {
+        return 'Rp ' + Math.round(Number(v || 0)).toLocaleString('id-ID');
+      },
+      openPayModal(el) {
+        const sisa = Math.round(Number(el.dataset.sisa || 0));
+        this.payForm = {
+          tagihan_id: el.dataset.id,
+          siswa_nama: el.dataset.siswa || '',
+          jenis_nama: el.dataset.jenis || '',
+          periode: el.dataset.periode || '',
+          netto: Math.round(Number(el.dataset.netto || 0)),
+          terbayar: Math.round(Number(el.dataset.terbayar || 0)),
+          sisa: sisa,
+          bisa_dicicil: el.dataset.cicil === 'true',
+          nominal_bayar: sisa,
+          keterangan: ''
+        };
+        this.openBayar = true;
+      },
+      setPct(pct) {
+        if (!this.payForm.bisa_dicicil) {
+          this.payForm.nominal_bayar = this.payForm.sisa;
+          return;
+        }
+        const val = Math.round((this.payForm.sisa * pct) / 100);
+        this.payForm.nominal_bayar = Math.max(1000, Math.min(this.payForm.sisa, val));
+      }
+    };
+  };
+</script>
+
+<div x-data="siaapPembayaranPage()" class="space-y-5">
+    {# Baris Ringkasan Mini + Tombol Aksi Utama #}
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+            <div class="text-xs text-slate-500">Total Tagihan (Sesuai Filter)</div>
+            <div class="mt-1 text-xl font-bold text-slate-900">{{ total_netto | rupiah }}</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+            <div class="text-xs text-slate-500">Sudah Dibayar</div>
+            <div class="mt-1 text-xl font-bold text-emerald-700">{{ total_terbayar_all | rupiah }}</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+            <div class="text-xs text-slate-500">Sisa Belum Lunas / Cicilan</div>
+            <div class="mt-1 text-xl font-bold text-rose-700">{{ total_sisa_all | rupiah }}</div>
+        </div>
+    </div>
+
+    {# Toolbar Pencarian & Aksi #}
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <form method="GET" action="{{ base_path }}/pembayaran" class="flex flex-wrap items-center gap-2">
+            <input type="text" name="q" value="{{ filter_q }}" placeholder="Cari nama siswa / NIS / jenis..."
+                   class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm w-60">
+            <select name="status" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                <option value="ALL" {% if filter_status == 'ALL' %}selected{% endif %}>Semua Status</option>
+                <option value="UNPAID" {% if filter_status == 'UNPAID' %}selected{% endif %}>Belum Bayar</option>
+                <option value="PARTIAL" {% if filter_status == 'PARTIAL' %}selected{% endif %}>Cicilan</option>
+                <option value="PAID" {% if filter_status == 'PAID' %}selected{% endif %}>Lunas</option>
+            </select>
+            <select name="jenis_id" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                <option value="0">Semua Jenis</option>
+                {% for j in jenis_opts %}
+                    <option value="{{ j.id }}" {% if filter_jenis_id == j.id %}selected{% endif %}>{{ j.nama }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold cursor-pointer">
+                Filter
+            </button>
+        </form>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <button type="button" @click="openMassal = true"
+                    class="px-3.5 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-sm font-semibold cursor-pointer">
+                Generate Tagihan Massal
+            </button>
+            <button type="button" @click="openBuat = true"
+                    class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">
+                + Buat Tagihan Siswa
+            </button>
+        </div>
+    </div>
+
+    {# Tabel Daftar Tagihan & Cicilan #}
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+                <thead class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                    <tr>
+                        <th class="px-4 py-3">Siswa</th>
+                        <th class="px-4 py-3">Jenis Pembayaran</th>
+                        <th class="px-4 py-3 text-right">Tagihan &amp; Potongan</th>
+                        <th class="px-4 py-3">Progres Bayar / Cicilan</th>
+                        <th class="px-4 py-3">Status</th>
+                        <th class="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for t in tagihan_list %}
+                        <tr class="hover:bg-slate-50 align-top">
+                            <td class="px-4 py-3">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="font-semibold text-slate-900">{{ t.siswa_nama }}</span>
+                                    {% if t.is_alumni_tk %}
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800">Alumni TK</span>
+                                    {% endif %}
+                                </div>
+                                <div class="text-xs text-slate-500 mt-0.5">{{ t.kelas_nama }} · NIS: {{ t.siswa_nis }}</div>
+                            </td>
+                            <td class="px-4 py-3">
+                                <div class="font-semibold text-slate-800">{{ t.jenis_nama }}</div>
+                                <div class="text-xs text-slate-500">{{ t.periode_label }}</div>
+                                {% if t.bisa_dicicil %}
+                                    <div class="text-[11px] text-sky-700 mt-0.5">Bisa dicicil</div>
+                                {% endif %}
+                            </td>
+                            <td class="px-4 py-3 text-right">
+                                <div class="font-bold text-slate-900">{{ t.nominal_netto | rupiah }}</div>
+                                {% if t.diskon_snapshot > 0 %}
+                                    <div class="text-[11px] text-slate-400 line-through">{{ t.nominal_awal | rupiah }}</div>
+                                    <div class="text-[11px] font-semibold text-emerald-700">- {{ t.diskon_snapshot | rupiah }} ({{ t.keterangan_diskon }})</div>
+                                {% endif %}
+                            </td>
+                            <td class="px-4 py-3 min-w-[200px]">
+                                <div class="flex items-center justify-between text-xs mb-1">
+                                    <span class="text-emerald-700 font-semibold">Dibayar: {{ t.total_terbayar | rupiah }}</span>
+                                    <span class="text-slate-500">{{ t.progress_pct }}%</span>
+                                </div>
+                                <div class="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                                    <div class="h-full rounded-full {% if t.status == 'PAID' %}bg-emerald-500{% else %}bg-amber-500{% endif %}" style="width: {{ t.progress_pct }}%"></div>
+                                </div>
+                                {% if t.sisa_tagihan > 0 %}
+                                    <div class="text-xs font-semibold text-rose-700 mt-1">Sisa: {{ t.sisa_tagihan | rupiah }}</div>
+                                {% endif %}
+
+                                {% if t.riwayat | length > 0 %}
+                                    <div class="mt-2 space-y-1">
+                                        {% for rw in t.riwayat %}
+                                            <div class="text-[11px] text-slate-600 flex items-center justify-between gap-2 bg-slate-50 px-2 py-1 rounded border border-slate-100">
+                                                <span>#{{ loop.index }} · {{ rw.tanggal_bayar }} ({{ rw.metode_nama }})</span>
+                                                <span class="font-semibold text-slate-800">{{ rw.nominal | rupiah }}</span>
+                                                <a href="{{ base_path }}/pembayaran/kuitansi/{{ rw.pembayaran_id }}" target="_blank"
+                                                   class="text-emerald-700 font-semibold hover:underline">Kuitansi</a>
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
+                            </td>
+                            <td class="px-4 py-3">
+                                {% if t.status == 'PAID' %}
+                                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">LUNAS</span>
+                                {% elif t.status == 'PARTIAL' %}
+                                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">CICILAN</span>
+                                {% else %}
+                                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-800">BELUM BAYAR</span>
+                                {% endif %}
+                            </td>
+                            <td class="px-4 py-3 text-right whitespace-nowrap space-y-1.5">
+                                {% if t.status != 'PAID' %}
+                                    <div>
+                                        <button type="button"
+                                            data-id="{{ t.id }}"
+                                            data-siswa="{{ t.siswa_nama }}"
+                                            data-jenis="{{ t.jenis_nama }}"
+                                            data-periode="{{ t.periode_label }}"
+                                            data-netto="{{ t.nominal_netto }}"
+                                            data-terbayar="{{ t.total_terbayar }}"
+                                            data-sisa="{{ t.sisa_tagihan }}"
+                                            data-cicil="{{ t.bisa_dicicil }}"
+                                            @click="openPayModal($el)"
+                                            class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
+                                            {% if t.bisa_dicicil %}Bayar / Cicil{% else %}Bayar Lunas{% endif %}
+                                        </button>
+                                    </div>
+                                {% endif %}
+                                {% if t.total_terbayar == 0 %}
+                                    <form method="POST" action="{{ base_path }}/pembayaran/tagihan/{{ t.id }}/batal" onsubmit="return confirm('Batalkan tagihan ini?')">
+                                        <button type="submit" class="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer">Batal</button>
+                                    </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr>
+                            <td colspan="6" class="px-4 py-12 text-center text-slate-500">
+                                Belum ada tagihan pembayaran. Klik <strong>+ Buat Tagihan Siswa</strong> atau <strong>Generate Tagihan Massal</strong> untuk memulai.
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    {# Modal 1: Buat Tagihan Satuan #}
+    <div x-show="openBuat" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div @click.away="openBuat = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-6">
+            <h3 class="font-bold text-slate-900 text-base mb-1">Buat Tagihan Siswa</h3>
+            <p class="text-xs text-slate-500 mb-4">Jika siswa bertanda <strong>Alumni TK</strong>, potongan otomatis dihitung oleh sistem.</p>
+            <form method="POST" action="{{ base_path }}/pembayaran/tagihan" class="space-y-3 text-sm">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Pilih Siswa *</label>
+                    <select name="siswa_id" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <option value="">-- Pilih Siswa --</option>
+                        {% for s in siswa_opts %}
+                            <option value="{{ s.id }}">{{ s.nama_lengkap }} ({{ s.kelas_nama }}){% if s.is_alumni_tk %} — ALUMNI TK{% endif %}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Jenis Pembayaran *</label>
+                    <select name="jenis_transaksi_id" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <option value="">-- Pilih Jenis Pembayaran --</option>
+                        {% for j in jenis_opts %}
+                            <option value="{{ j.id }}">
+                                {{ j.nama }} — {{ j.nominal_default | rupiah }}{% if j.potongan_alumni_tk > 0 %} (Potongan Alumni TK: {{ j.potongan_alumni_tk | rupiah }}){% endif %}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Bulan (Untuk SPP Bulanan)</label>
+                        <select name="periode_bulan" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                            <option value="1" {% if cur_month == 1 %}selected{% endif %}>Januari</option>
+                            <option value="2" {% if cur_month == 2 %}selected{% endif %}>Februari</option>
+                            <option value="3" {% if cur_month == 3 %}selected{% endif %}>Maret</option>
+                            <option value="4" {% if cur_month == 4 %}selected{% endif %}>April</option>
+                            <option value="5" {% if cur_month == 5 %}selected{% endif %}>Mei</option>
+                            <option value="6" {% if cur_month == 6 %}selected{% endif %}>Juni</option>
+                            <option value="7" {% if cur_month == 7 %}selected{% endif %}>Juli</option>
+                            <option value="8" {% if cur_month == 8 %}selected{% endif %}>Agustus</option>
+                            <option value="9" {% if cur_month == 9 %}selected{% endif %}>September</option>
+                            <option value="10" {% if cur_month == 10 %}selected{% endif %}>Oktober</option>
+                            <option value="11" {% if cur_month == 11 %}selected{% endif %}>November</option>
+                            <option value="12" {% if cur_month == 12 %}selected{% endif %}>Desember</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Tahun</label>
+                        <input type="number" name="periode_tahun" value="{{ cur_year }}" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan (Opsional)</label>
+                    <input type="text" name="catatan" placeholder="Misal: Pembayaran semester 1" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" @click="openBuat = false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Terbitkan Tagihan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    {# Modal 2: Generate Tagihan Massal 1 Klik #}
+    <div x-show="openMassal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div @click.away="openMassal = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-6">
+            <h3 class="font-bold text-slate-900 text-base mb-1">Generate Tagihan Massal</h3>
+            <p class="text-xs text-slate-500 mb-4">Terbitkan tagihan sekaligus untuk seluruh siswa aktif. Anti-duplikat &amp; otomatis memberi <strong>Potongan Alumni TK</strong>.</p>
+            <form method="POST" action="{{ base_path }}/pembayaran/generate-massal" class="space-y-3 text-sm">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Jenis Pembayaran *</label>
+                    <select name="jenis_transaksi_id" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <option value="">-- Pilih Jenis Pembayaran --</option>
+                        {% for j in jenis_opts %}
+                            <option value="{{ j.id }}">{{ j.nama }} ({{ j.nominal_default | rupiah }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Target Kelas</label>
+                    <select name="kelas_id" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <option value="0">Semua Kelas (Seluruh Siswa Aktif)</option>
+                        {% for k in kelas_opts %}
+                            <option value="{{ k.id }}">{{ k.nama_kelas }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Bulan (Jika SPP Bulanan)</label>
+                        <select name="periode_bulan" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                            <option value="1" {% if cur_month == 1 %}selected{% endif %}>Januari</option>
+                            <option value="2" {% if cur_month == 2 %}selected{% endif %}>Februari</option>
+                            <option value="3" {% if cur_month == 3 %}selected{% endif %}>Maret</option>
+                            <option value="4" {% if cur_month == 4 %}selected{% endif %}>April</option>
+                            <option value="5" {% if cur_month == 5 %}selected{% endif %}>Mei</option>
+                            <option value="6" {% if cur_month == 6 %}selected{% endif %}>Juni</option>
+                            <option value="7" {% if cur_month == 7 %}selected{% endif %}>Juli</option>
+                            <option value="8" {% if cur_month == 8 %}selected{% endif %}>Agustus</option>
+                            <option value="9" {% if cur_month == 9 %}selected{% endif %}>September</option>
+                            <option value="10" {% if cur_month == 10 %}selected{% endif %}>Oktober</option>
+                            <option value="11" {% if cur_month == 11 %}selected{% endif %}>November</option>
+                            <option value="12" {% if cur_month == 12 %}selected{% endif %}>Desember</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Tahun</label>
+                        <input type="number" name="periode_tahun" value="{{ cur_year }}" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" @click="openMassal = false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Generate Sekarang</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    {# Modal 3: Bayar Penuh atau Cicil #}
+    <div x-show="openBayar" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div @click.away="openBayar = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">
+            <h3 class="font-bold text-slate-900 text-base mb-1">Terima Pembayaran / Cicilan</h3>
+            <p class="text-xs text-slate-500 mb-4">
+                <strong class="text-slate-800" x-text="payForm.siswa_nama"></strong> ·
+                <span x-text="payForm.jenis_nama"></span> (<span x-text="payForm.periode"></span>)
+            </p>
+
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1 mb-4">
+                <div class="flex justify-between">
+                    <span class="text-slate-500">Total Tagihan:</span>
+                    <strong class="text-slate-800" x-text="formatRupiah(payForm.netto)"></strong>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-slate-500">Sudah Dibayar:</span>
+                    <strong class="text-emerald-700" x-text="formatRupiah(payForm.terbayar)"></strong>
+                </div>
+                <div class="flex justify-between pt-1 border-t border-slate-200">
+                    <span class="font-semibold text-slate-700">Sisa Tagihan:</span>
+                    <strong class="text-rose-700 text-sm" x-text="formatRupiah(payForm.sisa)"></strong>
+                </div>
+            </div>
+
+            <form method="POST" action="{{ base_path }}/pembayaran/bayar" class="space-y-3 text-sm">
+                <input type="hidden" name="tagihan_id" :value="payForm.tagihan_id">
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nominal Bayar Sekarang (Rp) *</label>
+                    <input type="number" name="nominal_bayar" x-model="payForm.nominal_bayar" required min="1" :max="payForm.sisa" step="500"
+                           :readonly="!payForm.bisa_dicicil"
+                           class="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold text-base text-slate-900">
+
+                    <div class="flex items-center gap-2 mt-2" x-show="payForm.bisa_dicicil">
+                        <span class="text-[11px] text-slate-500">Isi cepat:</span>
+                        <button type="button" @click="setPct(25)" class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer">25%</button>
+                        <button type="button" @click="setPct(50)" class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer">50%</button>
+                        <button type="button" @click="payForm.nominal_bayar = payForm.sisa" class="px-2 py-0.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-xs font-semibold text-emerald-800 cursor-pointer">Lunas</button>
+                    </div>
+                    <p class="text-[11px] text-amber-700 mt-1" x-show="!payForm.bisa_dicicil">
+                        Jenis pembayaran ini diatur tidak bisa dicicil (harus lunas sekaligus).
+                    </p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Metode Pembayaran *</label>
+                    <select name="metode_bayar_id" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        {% for m in metode_opts %}
+                            <option value="{{ m.id }}">{{ m.nama_metode }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan (Opsional)</label>
+                    <input type="text" name="keterangan" x-model="payForm.keterangan" placeholder="Misal: Cicilan tahap 1 / Transfer BSI"
+                           class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                </div>
+
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" @click="openBayar = false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Simpan Pembayaran</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

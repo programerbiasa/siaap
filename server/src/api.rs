@@ -718,12 +718,18 @@ pub async fn fetch_dashboard_chart(
     let mut by_id: HashMap<u64, Acc> = HashMap::new();
     for r in master_rows {
         let id: u64 = r.try_get("id").unwrap_or(0);
+        let raw_arah = r.try_get::<String, _>("arah").unwrap_or_else(|_| "PEMASUKAN_SISWA".to_string());
+        let norm_arah = if raw_arah == "PENGELUARAN" {
+            "PENGELUARAN".to_string()
+        } else {
+            "PEMASUKAN".to_string()
+        };
         by_id.insert(
             id,
             Acc {
                 kode: r.try_get("kode").unwrap_or_default(),
                 nama: r.try_get("nama").unwrap_or_default(),
-                arah: r.try_get::<String, _>("arah").unwrap_or_else(|_| "PEMASUKAN".to_string()),
+                arah: norm_arah,
                 urutan: r.try_get("urutan").unwrap_or(0),
                 nominal: 0.0,
                 trx: 0,

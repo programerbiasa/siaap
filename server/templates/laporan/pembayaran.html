@@ -1,0 +1,111 @@
+{% extends "layout.html" %}
+{% block title %}Laporan Pembayaran SPP{% endblock %}
+{% block header %}Laporan Pembayaran SPP, Potongan Alumni TK &amp; Tunggakan{% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+            <div class="text-xs text-slate-500">Total Tagihan Netto</div>
+            <div class="mt-1 text-xl font-bold text-slate-900">{{ sum_netto | rupiah }}</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+            <div class="text-xs text-slate-500">Total Sudah Dibayar</div>
+            <div class="mt-1 text-xl font-bold text-emerald-700">{{ sum_bayar | rupiah }}</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+            <div class="text-xs text-slate-500">Sisa Tunggakan / Cicilan</div>
+            <div class="mt-1 text-xl font-bold text-rose-700">{{ sum_sisa | rupiah }}</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+            <div class="text-xs text-slate-500">Total Potongan Alumni TK</div>
+            <div class="mt-1 text-xl font-bold text-sky-700">{{ sum_diskon | rupiah }}</div>
+        </div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+            <a href="{{ base_path }}/laporan/pembayaran?status=ALL"
+               class="px-3 py-1.5 rounded-full {% if filter_status == 'ALL' %}bg-slate-900 text-white{% else %}bg-white border border-slate-200 text-slate-600 hover:bg-slate-100{% endif %}">
+                Semua
+            </a>
+            <a href="{{ base_path }}/laporan/pembayaran?status=TUNGGAKAN"
+               class="px-3 py-1.5 rounded-full {% if filter_status == 'TUNGGAKAN' %}bg-rose-600 text-white{% else %}bg-white border border-rose-200 text-rose-700 hover:bg-rose-50{% endif %}">
+                Tunggakan &amp; Cicilan
+            </a>
+            <a href="{{ base_path }}/laporan/pembayaran?status=PARTIAL"
+               class="px-3 py-1.5 rounded-full {% if filter_status == 'PARTIAL' %}bg-amber-600 text-white{% else %}bg-white border border-amber-200 text-amber-700 hover:bg-amber-50{% endif %}">
+                Sedang Cicil
+            </a>
+            <a href="{{ base_path }}/laporan/pembayaran?status=PAID"
+               class="px-3 py-1.5 rounded-full {% if filter_status == 'PAID' %}bg-emerald-600 text-white{% else %}bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50{% endif %}">
+                Lunas
+            </a>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="{{ base_path }}/laporan/pembayaran-cetak?status={{ filter_status }}" target="_blank"
+               class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold">
+                Cetak / PDF Resmi
+            </a>
+            <a href="{{ base_path }}/laporan/pembayaran-xlsx?status={{ filter_status }}"
+               class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">
+                Unduh Excel (.xlsx)
+            </a>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+                <thead class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                    <tr>
+                        <th class="px-4 py-3">Siswa</th>
+                        <th class="px-4 py-3">Kelas</th>
+                        <th class="px-4 py-3">Jenis &amp; Periode</th>
+                        <th class="px-4 py-3 text-right">Potongan</th>
+                        <th class="px-4 py-3 text-right">Tagihan</th>
+                        <th class="px-4 py-3 text-right">Dibayar</th>
+                        <th class="px-4 py-3 text-right">Sisa</th>
+                        <th class="px-4 py-3">Status</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for it in items %}
+                        <tr class="hover:bg-slate-50">
+                            <td class="px-4 py-3">
+                                <div class="font-semibold text-slate-900">{{ it.siswa_nama }}</div>
+                                {% if it.is_alumni_tk %}
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800">Alumni TK</span>
+                                {% endif %}
+                            </td>
+                            <td class="px-4 py-3 text-slate-600">{{ it.kelas_nama }}</td>
+                            <td class="px-4 py-3">
+                                <div class="font-medium text-slate-800">{{ it.jenis_nama }}</div>
+                                <div class="text-xs text-slate-400">{{ it.periode_label }}</div>
+                            </td>
+                            <td class="px-4 py-3 text-right text-emerald-700">{{ it.diskon_snapshot | rupiah }}</td>
+                            <td class="px-4 py-3 text-right font-semibold text-slate-900">{{ it.nominal_netto | rupiah }}</td>
+                            <td class="px-4 py-3 text-right font-semibold text-emerald-700">{{ it.total_terbayar | rupiah }}</td>
+                            <td class="px-4 py-3 text-right font-bold text-rose-700">{{ it.sisa_tagihan | rupiah }}</td>
+                            <td class="px-4 py-3">
+                                {% if it.status == 'PAID' %}
+                                    <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">LUNAS</span>
+                                {% elif it.status == 'PARTIAL' %}
+                                    <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">CICILAN</span>
+                                {% else %}
+                                    <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-800">BELUM BAYAR</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr>
+                            <td colspan="8" class="px-4 py-10 text-center text-slate-500">Belum ada data tagihan atau pembayaran untuk filter ini.</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

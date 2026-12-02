@@ -1,139 +1,253 @@
 {% extends "layout.html" %}
-{% block title %}Master Data Siswa{% endblock %}
-{% block header %}Master Data Siswa &amp; Impor/Ekspor Excel (.xlsx){% endblock %}
+{% block title %}Data Siswa{% endblock %}
+{% block header %}Data Siswa &amp; Status Alumni TK{% endblock %}
 
 {% block content %}
-<div x-data="{ openAdd: false, openImport: false }">
-    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <form method="GET" action="{{ base_path }}/master/siswa" class="flex items-center gap-2">
-            <input type="text" name="q" value="{{ search_q }}" placeholder="Cari nama / NIS / NISN..." class="rounded-xl border border-slate-300 px-3.5 py-2 text-sm w-64">
-            <button type="submit" class="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold cursor-pointer">Cari</button>
-        </form>
+<script>
+  window.siaapSiswaPage = function () {
+    return {
+      openAdd: false,
+      openEdit: false,
+      openImport: false,
+      editForm: { id: '', nis: '', nisn: '', nama_lengkap: '', kelas_id: '', is_alumni_tk: false, status: 'AKTIF', nama_wali: '', hp_wali: '' },
+      openEditModal(el) {
+        this.editForm = {
+          id: el.dataset.id,
+          nis: el.dataset.nis || '',
+          nisn: el.dataset.nisn || '',
+          nama_lengkap: el.dataset.nama || '',
+          kelas_id: el.dataset.kelas || '',
+          is_alumni_tk: el.dataset.alumni === 'true',
+          status: el.dataset.status || 'AKTIF',
+          nama_wali: el.dataset.wali || '',
+          hp_wali: el.dataset.hp || ''
+        };
+        this.openEdit = true;
+      }
+    };
+  };
+</script>
 
+<div x-data="siaapSiswaPage()">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div class="flex flex-wrap items-center gap-3">
+            <form method="GET" action="{{ base_path }}/master/siswa" class="flex items-center gap-2">
+                <input type="text" name="q" value="{{ search_q }}" placeholder="Cari nama / NIS siswa..."
+                       class="rounded-xl border border-slate-300 px-3 py-2 text-sm w-64 bg-white">
+                <button type="submit" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold cursor-pointer">Cari</button>
+            </form>
+            <div class="text-xs text-slate-500">
+                Total: <strong class="text-slate-800">{{ total_siswa }}</strong> siswa
+                · Alumni TK: <strong class="text-emerald-700">{{ total_alumni }}</strong> siswa
+            </div>
+        </div>
         <div class="flex flex-wrap items-center gap-2">
-            <a href="{{ base_path }}/master/siswa/export-xlsx" class="px-3.5 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold">
-                Unduh Excel (.xlsx)
+            <a href="{{ base_path }}/master/siswa/export-xlsx" class="px-3.5 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-sm font-semibold">
+                Ekspor Excel (.xlsx)
             </a>
-            <button type="button" @click="openImport = true" class="px-3.5 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold cursor-pointer">
-                Impor Excel (.xlsx)
+            <button type="button" @click="openImport = true" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer">
+                Impor Excel
             </button>
-            <button type="button" @click="openAdd = true" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
+            <button type="button" @click="openAdd = true" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">
                 + Tambah Siswa
             </button>
         </div>
     </div>
 
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
-        <table class="min-w-full text-sm">
-            <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 text-left">
-                <tr>
-                    <th class="px-4 py-3 font-semibold">NIS / NISN</th>
-                    <th class="px-4 py-3 font-semibold">Nama Lengkap</th>
-                    <th class="px-4 py-3 font-semibold">Kelas &amp; Kategori</th>
-                    <th class="px-4 py-3 font-semibold">Wali Murid</th>
-                    <th class="px-4 py-3 font-semibold">Status</th>
-                    <th class="px-4 py-3 font-semibold text-right">Aksi</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100">
-                {% for s in siswa_list %}
-                    <tr class="hover:bg-slate-50">
-                        <td class="px-4 py-3 font-mono text-xs">{{ s.nis | default(value="-") }}{% if s.nisn %}<div class="text-slate-400">{{ s.nisn }}</div>{% endif %}</td>
-                        <td class="px-4 py-3 font-semibold text-slate-900">{{ s.nama_lengkap }}</td>
-                        <td class="px-4 py-3 text-xs text-slate-600">{{ s.kelas_nama }} · {{ s.kategori_nama }}</td>
-                        <td class="px-4 py-3 text-xs text-slate-600">{{ s.nama_wali | default(value="-") }}{% if s.hp_wali %}<div class="text-slate-400">{{ s.hp_wali }}</div>{% endif %}</td>
-                        <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">{{ s.status }}</span></td>
-                        <td class="px-4 py-3 text-right">
-                            <form method="POST" action="{{ base_path }}/master/siswa/{{ s.id }}/archive" class="inline" onsubmit="return confirm('Arsipkan siswa {{ s.nama_lengkap }}?')">
-                                <button type="submit" class="text-xs font-semibold text-rose-600 hover:underline cursor-pointer">Arsipkan</button>
-                            </form>
-                        </td>
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+                <thead class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                    <tr>
+                        <th class="px-4 py-3">NIS</th>
+                        <th class="px-4 py-3">Nama Siswa</th>
+                        <th class="px-4 py-3">Kelas</th>
+                        <th class="px-4 py-3">Alumni TK</th>
+                        <th class="px-4 py-3">Wali Murid / HP</th>
+                        <th class="px-4 py-3">Status</th>
+                        <th class="px-4 py-3 text-right">Aksi</th>
                     </tr>
-                {% else %}
-                    <tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Belum ada data siswa. Tambahkan manual atau impor dari berkas Excel (.xlsx).</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for s in siswa_list %}
+                        <tr class="hover:bg-slate-50">
+                            <td class="px-4 py-3 font-mono text-xs text-slate-600">{{ s.nis | default(value="-") }}</td>
+                            <td class="px-4 py-3 font-semibold text-slate-900">{{ s.nama_lengkap }}</td>
+                            <td class="px-4 py-3 text-slate-700">{{ s.kelas_nama }}</td>
+                            <td class="px-4 py-3">
+                                {% if s.is_alumni_tk %}
+                                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Alumni TK (Potongan)</span>
+                                {% else %}
+                                    <span class="text-xs text-slate-400">Umum</span>
+                                {% endif %}
+                            </td>
+                            <td class="px-4 py-3 text-xs text-slate-600">
+                                <div>{{ s.nama_wali | default(value="-") }}</div>
+                                {% if s.hp_wali %}<div class="text-slate-400">{{ s.hp_wali }}</div>{% endif %}
+                            </td>
+                            <td class="px-4 py-3">
+                                <span class="px-2 py-0.5 rounded-full text-xs font-semibold {% if s.status == 'AKTIF' %}bg-emerald-100 text-emerald-800{% elif s.status == 'CALON_PPDB' %}bg-amber-100 text-amber-800{% else %}bg-slate-100 text-slate-600{% endif %}">
+                                    {{ s.status }}
+                                </span>
+                            </td>
+                            <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                                <button type="button"
+                                    data-id="{{ s.id }}"
+                                    data-nis="{{ s.nis }}"
+                                    data-nisn="{{ s.nisn }}"
+                                    data-nama="{{ s.nama_lengkap }}"
+                                    data-kelas="{{ s.kelas_id }}"
+                                    data-alumni="{{ s.is_alumni_tk }}"
+                                    data-status="{{ s.status }}"
+                                    data-wali="{{ s.nama_wali }}"
+                                    data-hp="{{ s.hp_wali }}"
+                                    @click="openEditModal($el)"
+                                    class="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">
+                                    Edit
+                                </button>
+                                <form method="POST" action="{{ base_path }}/master/siswa/{{ s.id }}/archive" class="inline" onsubmit="return confirm('Hapus data siswa ini?')">
+                                    <button type="submit" class="text-xs font-semibold text-rose-600 hover:underline cursor-pointer">Hapus</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr>
+                            <td colspan="7" class="px-4 py-10 text-center text-slate-500">
+                                Belum ada data siswa. Klik <strong>+ Tambah Siswa</strong> atau <strong>Impor Excel</strong>.
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     </div>
 
     {# Modal Tambah Siswa #}
-    <div x-show="openAdd" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-        <div @click.away="openAdd = false" class="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6">
-            <div class="flex items-center justify-between mb-4">
-                <h2 class="text-base font-bold text-slate-900">Tambah Data Siswa</h2>
-                <button type="button" @click="openAdd = false" class="text-slate-400 hover:text-slate-700 cursor-pointer">✕</button>
-            </div>
+    <div x-show="openAdd" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div @click.away="openAdd = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-6">
+            <h3 class="font-bold text-slate-900 text-base mb-4">Tambah Data Siswa</h3>
             <form method="POST" action="{{ base_path }}/master/siswa" class="space-y-3 text-sm">
-                <div class="grid grid-cols-2 gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                        <label class="block text-xs font-medium text-slate-700 mb-1">NIS</label>
-                        <input type="text" name="nis" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">NIS (Opsional)</label>
+                        <input type="text" name="nis" placeholder="2026001" class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
-                    <div>
-                        <label class="block text-xs font-medium text-slate-700 mb-1">NISN</label>
-                        <input type="text" name="nisn" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap Siswa *</label>
+                        <input type="text" name="nama_lengkap" required placeholder="Nama lengkap siswa" class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
                 </div>
-                <div>
-                    <label class="block text-xs font-medium text-slate-700 mb-1">Nama Lengkap *</label>
-                    <input type="text" name="nama_lengkap" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
-                </div>
-                <div class="grid grid-cols-3 gap-3">
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-xs font-medium text-slate-700 mb-1">Kelas</label>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Kelas</label>
                         <select name="kelas_id" class="w-full rounded-xl border border-slate-300 px-3 py-2">
-                            <option value="">-- Pilih --</option>
+                            <option value="">-- Pilih Kelas --</option>
                             {% for k in kelas_list %}<option value="{{ k.id }}">{{ k.nama_kelas }}</option>{% endfor %}
                         </select>
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-slate-700 mb-1">Kategori Tarif</label>
-                        <select name="kategori_siswa_id" class="w-full rounded-xl border border-slate-300 px-3 py-2">
-                            <option value="">-- Pilih --</option>
-                            {% for kat in kategoris %}<option value="{{ kat.id }}">{{ kat.nama_kategori }}</option>{% endfor %}
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-medium text-slate-700 mb-1">Status *</label>
-                        <select name="status" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
-                            <option value="AKTIF">AKTIF</option>
-                            <option value="CALON_PPDB">CALON_PPDB</option>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+                        <select name="status" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                            <option value="AKTIF" selected>AKTIF</option>
+                            <option value="CALON_PPDB">CALON PPDB</option>
                             <option value="LULUS">LULUS</option>
                             <option value="PINDAH">PINDAH</option>
                         </select>
                     </div>
                 </div>
-                <div class="grid grid-cols-2 gap-3">
+
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 text-sm text-emerald-900 cursor-pointer">
+                    <input type="checkbox" name="is_alumni_tk" value="1" class="rounded border-emerald-400">
+                    <span><strong>Alumni TK</strong> — otomatis mendapat potongan pada jenis pembayaran yang memiliki diskon Alumni TK</span>
+                </label>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-xs font-medium text-slate-700 mb-1">Nama Wali</label>
-                        <input type="text" name="nama_wali" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Wali Murid</label>
+                        <input type="text" name="nama_wali" placeholder="Nama orang tua / wali" class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-slate-700 mb-1">No. HP / WA Wali</label>
-                        <input type="text" name="hp_wali" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">No. HP / WA Wali</label>
+                        <input type="text" name="hp_wali" placeholder="08xxxxxxxxxx" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" @click="openAdd = false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Simpan Siswa</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    {# Modal Edit Siswa #}
+    <div x-show="openEdit" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div @click.away="openEdit = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-6">
+            <h3 class="font-bold text-slate-900 text-base mb-4">Edit Data Siswa</h3>
+            <form method="POST" :action="'{{ base_path }}/master/siswa/' + editForm.id + '/update'" class="space-y-3 text-sm">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">NIS</label>
+                        <input type="text" name="nis" x-model="editForm.nis" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap Siswa *</label>
+                        <input type="text" name="nama_lengkap" x-model="editForm.nama_lengkap" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Kelas</label>
+                        <select name="kelas_id" x-model="editForm.kelas_id" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                            <option value="">-- Pilih Kelas --</option>
+                            {% for k in kelas_list %}<option value="{{ k.id }}">{{ k.nama_kelas }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+                        <select name="status" x-model="editForm.status" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                            <option value="AKTIF">AKTIF</option>
+                            <option value="CALON_PPDB">CALON PPDB</option>
+                            <option value="LULUS">LULUS</option>
+                            <option value="PINDAH">PINDAH</option>
+                        </select>
+                    </div>
+                </div>
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 text-sm text-emerald-900 cursor-pointer">
+                    <input type="checkbox" name="is_alumni_tk" value="1" x-model="editForm.is_alumni_tk" class="rounded border-emerald-400">
+                    <span><strong>Alumni TK</strong> (otomatis dapat potongan saat penagihan)</span>
+                </label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Wali Murid</label>
+                        <input type="text" name="nama_wali" x-model="editForm.nama_wali" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">No. HP / WA Wali</label>
+                        <input type="text" name="hp_wali" x-model="editForm.hp_wali" class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
                 </div>
                 <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                    <button type="button" @click="openAdd = false" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Batal</button>
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold">Simpan Siswa</button>
+                    <button type="button" @click="openEdit = false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Simpan Perubahan</button>
                 </div>
             </form>
         </div>
     </div>
 
     {# Modal Impor Excel .xlsx #}
-    <div x-show="openImport" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-        <div @click.away="openImport = false" class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6">
-            <div class="flex items-center justify-between mb-3">
-                <h2 class="text-base font-bold text-slate-900">Impor Data Siswa dari Excel (.xlsx)</h2>
-                <button type="button" @click="openImport = false" class="text-slate-400 hover:text-slate-700 cursor-pointer">✕</button>
-            </div>
-            <p class="text-xs text-slate-600 mb-4">Gunakan format kolom: <code>NIS | NISN | Nama Lengkap | Nama Wali | HP Wali | Status</code> (Anda bisa mengunduh template melalui tombol <strong>Unduh Excel (.xlsx)</strong>).</p>
+    <div x-show="openImport" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div @click.away="openImport = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">
+            <h3 class="font-bold text-slate-900 text-base mb-2">Impor Data Siswa dari Excel (.xlsx)</h3>
+            <p class="text-xs text-slate-500 mb-4">
+                Urutan kolom baris 1 (header): <strong>NIS | NISN | Nama Lengkap | Nama Wali | HP Wali | Status | Alumni TK (YA/TIDAK)</strong>.
+            </p>
             <form method="POST" action="{{ base_path }}/master/siswa/import-xlsx" enctype="multipart/form-data" class="space-y-4">
-                <input type="file" name="file_xlsx" accept=".xlsx" required class="block w-full text-xs text-slate-700">
+                <input type="file" name="file_xlsx" accept=".xlsx" required class="block w-full text-sm text-slate-600 border border-slate-300 rounded-xl p-2">
                 <div class="flex justify-end gap-2">
-                    <button type="button" @click="openImport = false" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Batal</button>
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-sky-700 text-white text-xs font-semibold cursor-pointer">Unggah &amp; Impor</button>
+                    <button type="button" @click="openImport = false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Impor Sekarang</button>
                 </div>
             </form>
         </div>

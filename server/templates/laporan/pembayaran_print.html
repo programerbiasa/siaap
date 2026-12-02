@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Laporan Pembayaran SPP — {{ branding.instansi }}</title>
+    <style>
+        @page { size: A4 landscape; margin: 12mm; }
+        body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 18px; font-size: 11px; }
+        .no-print { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid #cbd5e1; }
+        .btn { padding: 7px 14px; border-radius: 8px; border: 0; font-weight: 700; font-size: 12px; cursor: pointer; text-decoration: none; }
+        .btn-print { background: #059669; color: #fff; }
+        .btn-back { background: #e2e8f0; color: #1e293b; }
+        .kop { display: flex; align-items: center; gap: 14px; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 12px; }
+        .kop img { height: 54px; width: 54px; object-fit: contain; }
+        .kop h1 { margin: 0; font-size: 16px; text-transform: uppercase; }
+        .kop p { margin: 2px 0 0; font-size: 11px; color: #475569; }
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        th, td { border: 1px solid #cbd5e1; padding: 5px 7px; }
+        th { background: #059669; color: #fff; font-size: 10px; text-align: left; }
+        .num { text-align: right; font-variant-numeric: tabular-nums; }
+        .total-row td { font-weight: 700; background: #ecfdf5; }
+        .sig-grid { display: flex; justify-content: space-between; margin-top: 28px; padding: 0 32px; }
+        .sig-box { text-align: center; min-width: 220px; }
+        .sig-space { height: 56px; }
+        .sig-name { font-weight: 700; text-decoration: underline; }
+        @media print {
+            body { padding: 0; }
+            .no-print { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="no-print">
+        <a href="{{ base_path }}/laporan/pembayaran" class="btn btn-back">&larr; Kembali</a>
+        <button type="button" onclick="window.print()" class="btn btn-print">Cetak / Simpan PDF</button>
+    </div>
+
+    <div class="kop">
+        {% if branding.logo_url %}<img src="{{ branding.logo_url }}" alt="Logo">{% endif %}
+        <div>
+            <div style="font-size:10px; font-weight:700; color:#475569; text-transform:uppercase;">{{ branding.yayasan }}</div>
+            <h1>{{ branding.instansi }}</h1>
+            <p>{{ judul_filter }} · Dicetak: {{ tanggal_cetak }}</p>
+        </div>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>No</th>
+                <th>NIS</th>
+                <th>Nama Siswa</th>
+                <th>Kelas</th>
+                <th>Alumni TK</th>
+                <th>Jenis &amp; Periode</th>
+                <th class="num">Potongan</th>
+                <th class="num">Total Tagihan</th>
+                <th class="num">Dibayar</th>
+                <th class="num">Sisa</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for it in items %}
+                <tr>
+                    <td>{{ loop.index }}</td>
+                    <td>{{ it.siswa_nis }}</td>
+                    <td>{{ it.siswa_nama }}</td>
+                    <td>{{ it.kelas_nama }}</td>
+                    <td>{% if it.is_alumni_tk %}YA{% else %}-{% endif %}</td>
+                    <td>{{ it.jenis_nama }} ({{ it.periode_label }})</td>
+                    <td class="num">{{ it.diskon_snapshot | rupiah }}</td>
+                    <td class="num">{{ it.nominal_netto | rupiah }}</td>
+                    <td class="num">{{ it.total_terbayar | rupiah }}</td>
+                    <td class="num">{{ it.sisa_tagihan | rupiah }}</td>
+                    <td>{% if it.status == 'PAID' %}LUNAS{% elif it.status == 'PARTIAL' %}CICILAN{% else %}BELUM{% endif %}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="11" style="text-align:center; padding:16px;">Belum ada data tagihan atau pembayaran.</td></tr>
+            {% endfor %}
+            <tr class="total-row">
+                <td colspan="6" class="num">TOTAL KESELURUHAN</td>
+                <td class="num">{{ sum_diskon | rupiah }}</td>
+                <td class="num">{{ sum_netto | rupiah }}</td>
+                <td class="num">{{ sum_bayar | rupiah }}</td>
+                <td class="num">{{ sum_sisa | rupiah }}</td>
+                <td></td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="sig-grid">
+        <div class="sig-box">
+            <div>Mengetahui,</div>
+            <div>{% if ketua_yayasan and ketua_yayasan.1 %}{{ ketua_yayasan.1 }}{% else %}Ketua Yayasan{% endif %}</div>
+            <div class="sig-space"></div>
+            <div class="sig-name">{% if ketua_yayasan %}{{ ketua_yayasan.0 }}{% else %}(Belum diatur){% endif %}</div>
+            {% if ketua_yayasan and ketua_yayasan.2 %}<div>NIY/NIP: {{ ketua_yayasan.2 }}</div>{% endif %}
+        </div>
+        <div class="sig-box">
+            <div>{{ branding.kota_cetak }}, {{ tanggal_cetak }}</div>
+            <div>{% if kepsek and kepsek.1 %}{{ kepsek.1 }}{% else %}Kepala Sekolah{% endif %}</div>
+            <div class="sig-space"></div>
+            <div class="sig-name">{% if kepsek %}{{ kepsek.0 }}{% else %}(Belum diatur){% endif %}</div>
+            {% if kepsek and kepsek.2 %}<div>NIY/NIP: {{ kepsek.2 }}</div>{% endif %}
+        </div>
+    </div>
+</body>
+</html>

@@ -165,6 +165,10 @@ pub fn verify_session_token(token: &str, secret: &str) -> Option<u32> {
     }
 }
 
+pub fn format_rupiah(val: f64) -> String {
+    format_rupiah_i64(val.round() as i64)
+}
+
 pub fn format_rupiah_i64(val: i64) -> String {
     let negative = val < 0;
     let abs_str = val.unsigned_abs().to_string();
