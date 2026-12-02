@@ -35,8 +35,9 @@ Dokumen ini mencatat spesifikasi dan pola konfigurasi server yang diambil dari p
   - Excel RKAS & Data Siswa (`.xlsx` berformat rapi, tanpa CSV): **`rust_xlsxwriter`** (ekspor kop surat + logo + `Rp #,##0` + `=SUM(...)` + *freeze pane* + blok tanda tangan dinamis) dan **`calamine`** (impor `.xlsx` massal).
   - PDF / Cetak Resmi RKAS: Template HTML Print-Ready A4/F4 (`@page`, kop resmi, tabel grid presisi, tanda tangan Kepsek/Ketua Yayasan) siap *Print to PDF* instan di browser maupun cetak langsung.
 - **Koneksi Produksi vs Dev Lokal:**
-  - Produksi di Raspberry Pi memakai `DATABASE_URL=mysql://<user>:<pass>@127.0.0.1:3306/siaap_db`, `APP_BIND=127.0.0.1:8088`, dan `APP_BASE_PATH=/siaap` di file `.env` server (masuk `.gitignore`, tidak pernah masuk Git).
-  - Apache2 di Raspberry Pi cukup mem-proxy `/siaap/` → `http://127.0.0.1:8088/siaap/` (`ProxyPass` / `ProxyPassReverse`), sehingga root `http://<ipserver>/` (`QiOS`) tetap utuh 100%.
+  - **Target Deploy Produksi:** Raspberry Pi 3B+ (`aarch64`, RAM `905 MiB`, SSD `/data`) di **SD Kreatif Cendekia**, IP LAN **`192.168.1.254`**, database `siaap_db` (`127.0.0.1:3306`), binary Rust berjalan di port **`717`** (`APP_BIND=0.0.0.0:717` untuk akses langsung `http://192.168.1.254:717`, atau `127.0.0.1:717` + `APP_BASE_PATH=/siaap` bila diakses via Apache reverse proxy `http://192.168.1.254/siaap/`).
+  - Apache2 di Raspberry Pi (port `80`, root `QiOS`) tetap utuh 100% tanpa bentrok karena SIAAP berjalan di port **`717`** *(dan bila memakai `ProxyPass /siaap http://127.0.0.1:717/siaap`, bisa diakses juga lewat `http://192.168.1.254/siaap/`)*.
+  - *Catatan Linux Port `< 1024`:* Karena port `717` berada di bawah `1024`, unit `systemd` `/etc/systemd/system/siaap.service` di Raspberry Pi wajib menyertakan `AmbientCapabilities=CAP_NET_BIND_SERVICE` (atau `setcap 'cap_net_bind_service=+ep' /data/siaap/siaap-server`) agar binary dapat bind port `717` dengan aman tanpa berjalan sebagai `root`.
 
 ## 3. Prinsip Teknis Wajib (Apapun Stack Pilihannya)
 Aturan ini **wajib** dipenuhi pada setiap fase pengembangan SIAAP:
@@ -51,13 +52,14 @@ Aturan ini **wajib** dipenuhi pada setiap fase pengembangan SIAAP:
 - **Status Server Real-Time (`/api/server-status`):** Memantau host aktif, jalur akses lokal, konektivitas `siaap_db` (`SELECT 1`), IP server (`hostname -I` pada Linux/Raspberry Pi), dan beban sistem (`sys_getloadavg()`).
 - **Pembaruan Sistem dari Panel Admin:** Cek versi/commit terbaru dan tarik pembaruan aplikasi secara terkontrol.
 
-## 5. Konfigurasi Khusus Aplikasi SIAAP & Strategi Deploy di SSD (`/data`)
+## 5. Konfigurasi Khusus Aplikasi SIAAP & Strategi Deploy di SSD (`/data`) — Raspberry Pi `192.168.1.254`
 - **Database:** `siaap_db` (otomatis tersimpan di SSD `/data/mysql/`, terpisah dari `kios_db` dan `pos_assalam`).
 - **Posisi Folder di SSD (Aman & Terisolasi dari Root QiOS):**
-  - Simpan binary & aset Rust SIAAP di **`/data/siaap/`** (`siaap-server`, `templates/`, `static/`, `data/`, `.env` — dijalankan sebagai service `systemd` `siaap.service` di `127.0.0.1:8088`).
+  - Simpan binary ARM64 & aset Rust SIAAP di **`/data/siaap/`** (`siaap-server`, `templates/`, `static/`, `data/`, `.env` — dijalankan sebagai service `systemd` `siaap.service` pada port **`717`** dengan `AmbientCapabilities=CAP_NET_BIND_SERVICE`).
   - Simpan arsip backup harian `siaap_db` (`.sql.gz`) dan salinan lampiran di **`/data/backups/siaap/`** (serta siapkan salinan ke PC Bendahara/TU secara berkala).
-- **Konfigurasi Apache untuk `/siaap/`:**
-  - Aktifkan `a2enmod proxy proxy_http` dan tambahkan `ProxyPass /siaap http://127.0.0.1:8088/siaap` & `ProxyPassReverse /siaap http://127.0.0.1:8088/siaap` (dengan `ProxyPreserveHost On`), sehingga root `http://<ipserver>/` (`QiOS`) tetap utuh dan `http://<ipserver>/siaap/` dilayani langsung oleh `siaap-server` Rust.
+- **Akses Produksi di SD Kreatif Cendekia (`192.168.1.254`):**
+  - **Langsung (port `717`):** `http://192.168.1.254:717` (`APP_BIND=0.0.0.0:717`, `APP_BASE_PATH=`) — tidak menyentuh konfigurasi Apache `QiOS` sama sekali.
+  - **Opsional via Apache `/siaap/`:** Aktifkan `a2enmod proxy proxy_http` dan tambahkan `ProxyPass /siaap http://127.0.0.1:717/siaap` & `ProxyPassReverse /siaap http://127.0.0.1:717/siaap` (dengan `ProxyPreserveHost On` dan `APP_BASE_PATH=/siaap`), sehingga `http://192.168.1.254/` (`QiOS`) tetap utuh dan `http://192.168.1.254/siaap/` dilayani `siaap-server`.
 - **Optimasi RAM `905 MiB` (Pi 3B+):**
   - Build binary Linux ARM64 (`aarch64-unknown-linux-gnu`) dilakukan otomatis di GitHub Actions (`.github/workflows/release-web.yml`) dan dirilis sebagai `.tar.gz` — Raspberry Pi tidak perlu compiler Rust/Node/PHP.
   - Konsumsi RAM runtime `siaap-server` hanya `~15–25 MiB` dengan latensi milidetik.
