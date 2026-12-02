@@ -1,98 +1,408 @@
 {% extends "layout.html" %}
 {% block title %}Master Akademik{% endblock %}
-{% block header %}Master Tahun Ajaran, Kelas, Kategori Tarif, &amp; Asal Sekolah{% endblock %}
+{% block header %}Master Akademik (Tahun Ajaran, Kelas, Kategori Tarif &amp; Asal Sekolah){% endblock %}
 
 {% block content %}
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-    {# Tahun Ajaran #}
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
-        <h2 class="font-bold text-slate-900">1. Tahun Ajaran</h2>
-        <form method="POST" action="{{ base_path }}/master/akademik/tahun-ajaran" class="grid grid-cols-2 gap-2.5 text-xs">
-            <input type="text" name="kode" required placeholder="Kode (mis. 2026-2027)" class="rounded-xl border border-slate-300 px-3 py-2">
-            <input type="text" name="nama" required placeholder="Nama (mis. TA 2026/2027)" class="rounded-xl border border-slate-300 px-3 py-2">
-            <input type="date" name="tanggal_mulai" required class="rounded-xl border border-slate-300 px-3 py-2">
-            <input type="date" name="tanggal_selesai" required class="rounded-xl border border-slate-300 px-3 py-2">
-            <label class="col-span-2 inline-flex items-center gap-2 text-slate-700">
-                <input type="checkbox" name="is_active" value="1" checked class="rounded border-slate-300">
-                <span>Jadikan Tahun Ajaran Aktif</span>
-            </label>
-            <button type="submit" class="col-span-2 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">+ Tambah Tahun Ajaran</button>
-        </form>
-        <div class="divide-y divide-slate-100 text-sm">
-            {% for ta in tahun_ajaran %}
-                <div class="py-2 flex items-center justify-between">
-                    <div>
-                        <div class="font-semibold text-slate-900">{{ ta.nama }} <span class="font-mono text-xs text-slate-500">({{ ta.kode }})</span></div>
-                        <div class="text-xs text-slate-500">{{ ta.tanggal_mulai | tanggal }} s/d {{ ta.tanggal_selesai | tanggal }}</div>
+<script>
+  window.siaapAkademikPage = function () {
+    return {
+      modalTa: false,
+      modalKelas: false,
+      modalKat: false,
+      modalAsal: false,
+
+      taForm: { id: '', kode: '', nama: '', tanggal_mulai: '', tanggal_selesai: '', is_active: false },
+      kelasForm: { id: '', kode: '', nama_kelas: '', tingkat: 1, wali_kelas: '' },
+      katForm: { id: '', kode: '', nama_kategori: '', keterangan: '' },
+      asalForm: { id: '', nama_sekolah: '', alamat: '', is_internal_yayasan: false },
+
+      openEditTa(el) {
+        this.taForm = {
+          id: el.dataset.id,
+          kode: el.dataset.kode || '',
+          nama: el.dataset.nama || '',
+          tanggal_mulai: el.dataset.mulai || '',
+          tanggal_selesai: el.dataset.selesai || '',
+          is_active: el.dataset.active === 'true'
+        };
+        this.modalTa = true;
+      },
+      openEditKelas(el) {
+        this.kelasForm = {
+          id: el.dataset.id,
+          kode: el.dataset.kode || '',
+          nama_kelas: el.dataset.nama || '',
+          tingkat: Number(el.dataset.tingkat || 1),
+          wali_kelas: el.dataset.wali || ''
+        };
+        this.modalKelas = true;
+      },
+      openEditKat(el) {
+        this.katForm = {
+          id: el.dataset.id,
+          kode: el.dataset.kode || '',
+          nama_kategori: el.dataset.nama || '',
+          keterangan: el.dataset.ket || ''
+        };
+        this.modalKat = true;
+      },
+      openEditAsal(el) {
+        this.asalForm = {
+          id: el.dataset.id,
+          nama_sekolah: el.dataset.nama || '',
+          alamat: el.dataset.alamat || '',
+          is_internal_yayasan: el.dataset.internal === 'true'
+        };
+        this.modalAsal = true;
+      }
+    };
+  };
+</script>
+
+<div x-data="siaapAkademikPage()">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {# ==================== 1. TAHUN AJARAN ==================== #}
+        <section class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <h2 class="font-bold text-slate-900">1. Tahun Ajaran</h2>
+                <span class="text-xs text-slate-400">{{ tahun_ajaran | length }} data</span>
+            </div>
+
+            <form method="POST" action="{{ base_path }}/master/akademik/tahun-ajaran" class="grid grid-cols-2 gap-2.5 text-xs">
+                <input type="text" name="kode" required placeholder="Kode (mis. 2026/2027)" class="rounded-xl border border-slate-300 px-3 py-2">
+                <input type="text" name="nama" required placeholder="Nama (mis. Tahun Ajaran 2026/2027)" class="rounded-xl border border-slate-300 px-3 py-2">
+                <div>
+                    <label class="block text-[11px] text-slate-500 mb-1">Tanggal Mulai *</label>
+                    <input type="date" name="tanggal_mulai" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                </div>
+                <div>
+                    <label class="block text-[11px] text-slate-500 mb-1">Tanggal Selesai *</label>
+                    <input type="date" name="tanggal_selesai" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                </div>
+                <label class="col-span-2 inline-flex items-center gap-2 text-slate-700 cursor-pointer">
+                    <input type="checkbox" name="is_active" value="1" checked class="rounded border-slate-300">
+                    <span>Jadikan Tahun Ajaran Aktif</span>
+                </label>
+                <button type="submit" class="col-span-2 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">
+                    + Tambah Tahun Ajaran
+                </button>
+            </form>
+
+            <div class="divide-y divide-slate-100 text-sm border-t border-slate-100 pt-2">
+                {% for ta in tahun_ajaran %}
+                    <div class="py-2.5 flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="font-semibold text-slate-900">{{ ta.nama }}</span>
+                                <span class="font-mono text-xs text-slate-400">({{ ta.kode }})</span>
+                                {% if ta.is_active %}
+                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">Aktif</span>
+                                {% endif %}
+                            </div>
+                            <div class="text-xs text-slate-500 mt-0.5">{{ ta.tanggal_mulai | tanggal }} s/d {{ ta.tanggal_selesai | tanggal }}</div>
+                        </div>
+                        <div class="shrink-0 space-x-2 whitespace-nowrap">
+                            <button type="button"
+                                data-id="{{ ta.id }}"
+                                data-kode="{{ ta.kode }}"
+                                data-nama="{{ ta.nama }}"
+                                data-mulai="{{ ta.tanggal_mulai }}"
+                                data-selesai="{{ ta.tanggal_selesai }}"
+                                data-active="{{ ta.is_active }}"
+                                @click="openEditTa($el)"
+                                class="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">
+                                Edit
+                            </button>
+                            <form method="POST" action="{{ base_path }}/master/akademik/tahun-ajaran/{{ ta.id }}/delete" class="inline"
+                                  onsubmit="return confirm('Hapus tahun ajaran {{ ta.nama }}?')">
+                                <button type="submit" class="text-xs font-semibold text-rose-600 hover:underline cursor-pointer">Hapus</button>
+                            </form>
+                        </div>
                     </div>
-                    {% if ta.is_active %}<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Aktif</span>{% endif %}
+                {% else %}
+                    <p class="text-xs text-slate-500 py-3 text-center">Belum ada tahun ajaran.</p>
+                {% endfor %}
+            </div>
+        </section>
+
+        {# ==================== 2. KELAS / ROMBEL ==================== #}
+        <section class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <h2 class="font-bold text-slate-900">2. Kelas / Rombel</h2>
+                <span class="text-xs text-slate-400">{{ kelas_list | length }} kelas</span>
+            </div>
+
+            <form method="POST" action="{{ base_path }}/master/akademik/kelas" class="grid grid-cols-2 gap-2.5 text-xs">
+                <input type="text" name="kode" required placeholder="Kode (mis. 1A)" class="rounded-xl border border-slate-300 px-3 py-2 uppercase">
+                <input type="text" name="nama_kelas" required placeholder="Nama Kelas (mis. Kelas 1A)" class="rounded-xl border border-slate-300 px-3 py-2">
+                <input type="number" name="tingkat" min="1" max="6" value="1" required placeholder="Tingkat (1-6)" class="rounded-xl border border-slate-300 px-3 py-2">
+                <input type="text" name="wali_kelas" placeholder="Wali Kelas (opsional)" class="rounded-xl border border-slate-300 px-3 py-2">
+                <button type="submit" class="col-span-2 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">
+                    + Tambah Kelas
+                </button>
+            </form>
+
+            <div class="divide-y divide-slate-100 text-sm border-t border-slate-100 pt-2 max-h-72 overflow-y-auto">
+                {% for k in kelas_list %}
+                    <div class="py-2.5 flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                                <span class="px-2 py-0.5 rounded bg-slate-100 font-mono text-xs font-semibold text-slate-700">{{ k.kode }}</span>
+                                <span class="font-semibold text-slate-900">{{ k.nama_kelas }}</span>
+                                <span class="text-xs text-slate-400">· Tingkat {{ k.tingkat }}</span>
+                            </div>
+                            {% if k.wali_kelas %}
+                                <div class="text-xs text-slate-500 mt-0.5">Wali Kelas: {{ k.wali_kelas }}</div>
+                            {% endif %}
+                        </div>
+                        <div class="shrink-0 space-x-2 whitespace-nowrap">
+                            <button type="button"
+                                data-id="{{ k.id }}"
+                                data-kode="{{ k.kode }}"
+                                data-nama="{{ k.nama_kelas }}"
+                                data-tingkat="{{ k.tingkat }}"
+                                data-wali="{{ k.wali_kelas }}"
+                                @click="openEditKelas($el)"
+                                class="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">
+                                Edit
+                            </button>
+                            <form method="POST" action="{{ base_path }}/master/akademik/kelas/{{ k.id }}/delete" class="inline"
+                                  onsubmit="return confirm('Hapus kelas {{ k.nama_kelas }}?')">
+                                <button type="submit" class="text-xs font-semibold text-rose-600 hover:underline cursor-pointer">Hapus</button>
+                            </form>
+                        </div>
+                    </div>
+                {% else %}
+                    <p class="text-xs text-slate-500 py-3 text-center">Belum ada data kelas.</p>
+                {% endfor %}
+            </div>
+        </section>
+
+        {# ==================== 3. KATEGORI TARIF SISWA ==================== #}
+        <section class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <h2 class="font-bold text-slate-900">3. Kategori Tarif Siswa</h2>
+                <span class="text-xs text-slate-400">{{ kategoris | length }} kategori</span>
+            </div>
+
+            <form method="POST" action="{{ base_path }}/master/akademik/kategori" class="grid grid-cols-2 gap-2.5 text-xs">
+                <input type="text" name="kode" required placeholder="Kode (mis. REGULER / BEASISWA)" class="rounded-xl border border-slate-300 px-3 py-2 uppercase">
+                <input type="text" name="nama_kategori" required placeholder="Nama Kategori" class="rounded-xl border border-slate-300 px-3 py-2">
+                <input type="text" name="keterangan" placeholder="Keterangan (opsional)" class="col-span-2 rounded-xl border border-slate-300 px-3 py-2">
+                <button type="submit" class="col-span-2 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">
+                    + Tambah Kategori
+                </button>
+            </form>
+
+            <div class="divide-y divide-slate-100 text-sm border-t border-slate-100 pt-2">
+                {% for kat in kategoris %}
+                    <div class="py-2.5 flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                                <span class="font-semibold text-slate-900">{{ kat.nama_kategori }}</span>
+                                <span class="font-mono text-xs text-slate-400">({{ kat.kode }})</span>
+                            </div>
+                            {% if kat.keterangan %}
+                                <div class="text-xs text-slate-500 mt-0.5">{{ kat.keterangan }}</div>
+                            {% endif %}
+                        </div>
+                        <div class="shrink-0 space-x-2 whitespace-nowrap">
+                            <button type="button"
+                                data-id="{{ kat.id }}"
+                                data-kode="{{ kat.kode }}"
+                                data-nama="{{ kat.nama_kategori }}"
+                                data-ket="{{ kat.keterangan }}"
+                                @click="openEditKat($el)"
+                                class="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">
+                                Edit
+                            </button>
+                            <form method="POST" action="{{ base_path }}/master/akademik/kategori/{{ kat.id }}/delete" class="inline"
+                                  onsubmit="return confirm('Hapus kategori {{ kat.nama_kategori }}?')">
+                                <button type="submit" class="text-xs font-semibold text-rose-600 hover:underline cursor-pointer">Hapus</button>
+                            </form>
+                        </div>
+                    </div>
+                {% else %}
+                    <p class="text-xs text-slate-500 py-3 text-center">Belum ada kategori tarif siswa.</p>
+                {% endfor %}
+            </div>
+        </section>
+
+        {# ==================== 4. ASAL SEKOLAH / TK ==================== #}
+        <section class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <h2 class="font-bold text-slate-900">4. Asal Sekolah / TK</h2>
+                <span class="text-xs text-slate-400">{{ asals | length }} sekolah</span>
+            </div>
+
+            <form method="POST" action="{{ base_path }}/master/akademik/asal-sekolah" class="space-y-2.5 text-xs">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input type="text" name="nama_sekolah" required placeholder="Nama TK / Sekolah Asal (mis. TK Kreatif Cendekia)" class="rounded-xl border border-slate-300 px-3 py-2">
+                    <input type="text" name="alamat" placeholder="Alamat / Kota (opsional)" class="rounded-xl border border-slate-300 px-3 py-2">
                 </div>
-            {% else %}
-                <p class="text-xs text-slate-500 py-2">Belum ada tahun ajaran.</p>
-            {% endfor %}
+                <label class="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
+                    <input type="checkbox" name="is_internal_yayasan" value="1" class="rounded border-slate-300">
+                    <span>TK Internal Yayasan (berhak potongan alumni)</span>
+                </label>
+                <button type="submit" class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">
+                    + Tambah Asal Sekolah
+                </button>
+            </form>
+
+            <div class="divide-y divide-slate-100 text-sm border-t border-slate-100 pt-2 max-h-72 overflow-y-auto">
+                {% for a in asals %}
+                    <div class="py-2.5 flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="font-semibold text-slate-900">{{ a.nama_sekolah }}</span>
+                                {% if a.is_internal_yayasan %}
+                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">Internal Yayasan</span>
+                                {% endif %}
+                            </div>
+                            {% if a.alamat %}
+                                <div class="text-xs text-slate-500 mt-0.5">{{ a.alamat }}</div>
+                            {% endif %}
+                        </div>
+                        <div class="shrink-0 space-x-2 whitespace-nowrap">
+                            <button type="button"
+                                data-id="{{ a.id }}"
+                                data-nama="{{ a.nama_sekolah }}"
+                                data-alamat="{{ a.alamat }}"
+                                data-internal="{{ a.is_internal_yayasan }}"
+                                @click="openEditAsal($el)"
+                                class="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">
+                                Edit
+                            </button>
+                            <form method="POST" action="{{ base_path }}/master/akademik/asal-sekolah/{{ a.id }}/delete" class="inline"
+                                  onsubmit="return confirm('Hapus asal sekolah {{ a.nama_sekolah }}?')">
+                                <button type="submit" class="text-xs font-semibold text-rose-600 hover:underline cursor-pointer">Hapus</button>
+                            </form>
+                        </div>
+                    </div>
+                {% else %}
+                    <p class="text-xs text-slate-500 py-3 text-center">Belum ada data asal sekolah.</p>
+                {% endfor %}
+            </div>
+        </section>
+    </div>
+
+    {# ==================== MODAL EDIT TAHUN AJARAN ==================== #}
+    <div x-show="modalTa" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div @click.away="modalTa = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">
+            <h3 class="font-bold text-slate-900 text-base mb-4">Edit Tahun Ajaran</h3>
+            <form method="POST" :action="'{{ base_path }}/master/akademik/tahun-ajaran/' + taForm.id + '/update'" class="space-y-3 text-sm">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Kode *</label>
+                        <input type="text" name="kode" x-model="taForm.kode" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama *</label>
+                        <input type="text" name="nama" x-model="taForm.nama" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Mulai *</label>
+                        <input type="date" name="tanggal_mulai" x-model="taForm.tanggal_mulai" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Selesai *</label>
+                        <input type="date" name="tanggal_selesai" x-model="taForm.tanggal_selesai" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                </div>
+                <label class="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
+                    <input type="checkbox" name="is_active" value="1" x-model="taForm.is_active" class="rounded border-slate-300">
+                    <span>Jadikan Tahun Ajaran Aktif</span>
+                </label>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" @click="modalTa = false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Simpan Perubahan</button>
+                </div>
+            </form>
         </div>
     </div>
 
-    {# Kelas #}
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
-        <h2 class="font-bold text-slate-900">2. Kelas / Rombel</h2>
-        <form method="POST" action="{{ base_path }}/master/akademik/kelas" class="grid grid-cols-2 gap-2.5 text-xs">
-            <input type="text" name="kode" required placeholder="Kode (mis. 1A)" class="rounded-xl border border-slate-300 px-3 py-2">
-            <input type="text" name="nama_kelas" required placeholder="Nama (mis. Kelas 1A)" class="rounded-xl border border-slate-300 px-3 py-2">
-            <input type="number" name="tingkat" min="1" max="6" value="1" required placeholder="Tingkat (1-6)" class="rounded-xl border border-slate-300 px-3 py-2">
-            <input type="text" name="wali_kelas" placeholder="Wali Kelas (opsional)" class="rounded-xl border border-slate-300 px-3 py-2">
-            <button type="submit" class="col-span-2 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">+ Tambah Kelas</button>
-        </form>
-        <div class="flex flex-wrap gap-2">
-            {% for k in kelas_list %}
-                <span class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold">{{ k.nama_kelas }} (Tk. {{ k.tingkat }})</span>
-            {% else %}
-                <p class="text-xs text-slate-500">Belum ada data kelas.</p>
-            {% endfor %}
+    {# ==================== MODAL EDIT KELAS ==================== #}
+    <div x-show="modalKelas" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div @click.away="modalKelas = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">
+            <h3 class="font-bold text-slate-900 text-base mb-4">Edit Kelas / Rombel</h3>
+            <form method="POST" :action="'{{ base_path }}/master/akademik/kelas/' + kelasForm.id + '/update'" class="space-y-3 text-sm">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Kode Kelas *</label>
+                        <input type="text" name="kode" x-model="kelasForm.kode" required class="w-full rounded-xl border border-slate-300 px-3 py-2 uppercase">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Tingkat (1-6) *</label>
+                        <input type="number" name="tingkat" min="1" max="6" x-model="kelasForm.tingkat" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Kelas *</label>
+                    <input type="text" name="nama_kelas" x-model="kelasForm.nama_kelas" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Wali Kelas</label>
+                    <input type="text" name="wali_kelas" x-model="kelasForm.wali_kelas" placeholder="Nama wali kelas (opsional)" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" @click="modalKelas = false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Simpan Perubahan</button>
+                </div>
+            </form>
         </div>
     </div>
 
-    {# Kategori Tarif Siswa #}
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
-        <h2 class="font-bold text-slate-900">3. Kategori Tarif Siswa</h2>
-        <form method="POST" action="{{ base_path }}/master/akademik/kategori" class="grid grid-cols-2 gap-2.5 text-xs">
-            <input type="text" name="kode" required placeholder="Kode (mis. REGULER / ALUMNI)" class="rounded-xl border border-slate-300 px-3 py-2">
-            <input type="text" name="nama_kategori" required placeholder="Nama Kategori" class="rounded-xl border border-slate-300 px-3 py-2">
-            <input type="text" name="keterangan" placeholder="Keterangan (opsional)" class="col-span-2 rounded-xl border border-slate-300 px-3 py-2">
-            <button type="submit" class="col-span-2 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">+ Tambah Kategori</button>
-        </form>
-        <div class="divide-y divide-slate-100 text-sm">
-            {% for kat in kategoris %}
-                <div class="py-2 flex items-center justify-between">
-                    <span class="font-semibold text-slate-900">{{ kat.nama_kategori }}</span>
-                    <span class="font-mono text-xs text-slate-500">{{ kat.kode }}</span>
+    {# ==================== MODAL EDIT KATEGORI TARIF ==================== #}
+    <div x-show="modalKat" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div @click.away="modalKat = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">
+            <h3 class="font-bold text-slate-900 text-base mb-4">Edit Kategori Tarif Siswa</h3>
+            <form method="POST" :action="'{{ base_path }}/master/akademik/kategori/' + katForm.id + '/update'" class="space-y-3 text-sm">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Kode *</label>
+                        <input type="text" name="kode" x-model="katForm.kode" required class="w-full rounded-xl border border-slate-300 px-3 py-2 uppercase">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Kategori *</label>
+                        <input type="text" name="nama_kategori" x-model="katForm.nama_kategori" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
                 </div>
-            {% else %}
-                <p class="text-xs text-slate-500 py-2">Belum ada kategori tarif.</p>
-            {% endfor %}
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Keterangan</label>
+                    <input type="text" name="keterangan" x-model="katForm.keterangan" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" @click="modalKat = false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Simpan Perubahan</button>
+                </div>
+            </form>
         </div>
     </div>
 
-    {# Asal Sekolah #}
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
-        <h2 class="font-bold text-slate-900">4. Asal Sekolah / TK (Promo Internal Yayasan)</h2>
-        <form method="POST" action="{{ base_path }}/master/akademik/asal-sekolah" class="space-y-2.5 text-xs">
-            <input type="text" name="nama_sekolah" required placeholder="Mis. TK Kreatif Cendekia" class="w-full rounded-xl border border-slate-300 px-3 py-2">
-            <label class="inline-flex items-center gap-2 text-slate-700">
-                <input type="checkbox" name="is_internal_yayasan" value="1" class="rounded border-slate-300">
-                <span>Internal Yayasan (berhak potongan alumni)</span>
-            </label>
-            <button type="submit" class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">+ Tambah Asal Sekolah</button>
-        </form>
-        <div class="divide-y divide-slate-100 text-sm">
-            {% for a in asals %}
-                <div class="py-2 flex items-center justify-between">
-                    <span class="font-semibold text-slate-900">{{ a.nama_sekolah }}</span>
-                    {% if a.is_internal_yayasan %}<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-sky-100 text-sky-800">Internal Yayasan</span>{% endif %}
+    {# ==================== MODAL EDIT ASAL SEKOLAH ==================== #}
+    <div x-show="modalAsal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div @click.away="modalAsal = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">
+            <h3 class="font-bold text-slate-900 text-base mb-4">Edit Asal Sekolah / TK</h3>
+            <form method="POST" :action="'{{ base_path }}/master/akademik/asal-sekolah/' + asalForm.id + '/update'" class="space-y-3 text-sm">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nama TK / Sekolah Asal *</label>
+                    <input type="text" name="nama_sekolah" x-model="asalForm.nama_sekolah" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
                 </div>
-            {% else %}
-                <p class="text-xs text-slate-500 py-2">Belum ada data asal sekolah.</p>
-            {% endfor %}
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Alamat / Kota</label>
+                    <input type="text" name="alamat" x-model="asalForm.alamat" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                </div>
+                <label class="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
+                    <input type="checkbox" name="is_internal_yayasan" value="1" x-model="asalForm.is_internal_yayasan" class="rounded border-slate-300">
+                    <span>TK Internal Yayasan (berhak potongan alumni)</span>
+                </label>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" @click="modalAsal = false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Simpan Perubahan</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>

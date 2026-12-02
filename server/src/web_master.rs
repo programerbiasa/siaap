@@ -823,6 +823,7 @@ struct KategoriRow {
 struct AsalRow {
     id: u32,
     nama_sekolah: String,
+    alamat: String,
     is_internal_yayasan: bool,
 }
 
@@ -835,8 +836,9 @@ pub async fn akademik_index(State(state): State<AppState>, jar: CookieJar) -> Re
     let mut ctx = base_context(&state, Some(&user), "akademik", flash).await;
 
     let tas: Vec<TaRow> = sqlx::query(
-        "SELECT id, kode, nama, DATE_FORMAT(tanggal_mulai, '%Y-%m-%d') AS t1, DATE_FORMAT(tanggal_selesai, '%Y-%m-%d') AS t2, is_active \
-         FROM tahun_ajaran WHERE deleted_at IS NULL ORDER BY tanggal_mulai DESC",
+        "SELECT id, kode, nama, DATE_FORMAT(tanggal_mulai, '%Y-%m-%d') AS t1, DATE_FORMAT(tanggal_selesai, '%Y-%m-%d') AS t2, \
+                CAST(COALESCE(is_active, 0) AS SIGNED) AS is_active \
+         FROM tahun_ajaran WHERE deleted_at IS NULL ORDER BY is_active DESC, tanggal_mulai DESC",
     )
     .fetch_all(&state.pool).await.unwrap_or_default()
     .into_iter()
@@ -846,7 +848,7 @@ pub async fn akademik_index(State(state): State<AppState>, jar: CookieJar) -> Re
         nama: r.try_get("nama").unwrap_or_default(),
         tanggal_mulai: r.try_get("t1").unwrap_or_default(),
         tanggal_selesai: r.try_get("t2").unwrap_or_default(),
-        is_active: r.try_get::<i8, _>("is_active").unwrap_or(0) != 0,
+        is_active: r.try_get::<i64, _>("is_active").unwrap_or(0) != 0,
     })
     .collect();
 
@@ -880,14 +882,16 @@ pub async fn akademik_index(State(state): State<AppState>, jar: CookieJar) -> Re
     .collect();
 
     let asals: Vec<AsalRow> = sqlx::query(
-        "SELECT id, nama_sekolah, is_internal_yayasan FROM asal_sekolah WHERE deleted_at IS NULL ORDER BY is_internal_yayasan DESC, nama_sekolah",
+        "SELECT id, nama_sekolah, COALESCE(alamat, '') AS alamat, CAST(COALESCE(is_internal_yayasan, 0) AS SIGNED) AS is_internal_yayasan \
+         FROM asal_sekolah WHERE deleted_at IS NULL ORDER BY is_internal_yayasan DESC, nama_sekolah",
     )
     .fetch_all(&state.pool).await.unwrap_or_default()
     .into_iter()
     .map(|r| AsalRow {
         id: r.try_get("id").unwrap_or(0),
         nama_sekolah: r.try_get("nama_sekolah").unwrap_or_default(),
-        is_internal_yayasan: r.try_get::<i8, _>("is_internal_yayasan").unwrap_or(0) != 0,
+        alamat: r.try_get("alamat").unwrap_or_default(),
+        is_internal_yayasan: r.try_get::<i64, _>("is_internal_yayasan").unwrap_or(0) != 0,
     })
     .collect();
 
@@ -899,6 +903,8 @@ pub async fn akademik_index(State(state): State<AppState>, jar: CookieJar) -> Re
     (jar, render_html(&state, "master/akademik.html", &ctx)).into_response()
 }
 
+// --- 1. CRUD TAHUN AJARAN ---
+
 #[derive(Deserialize)]
 pub struct TaForm {
     pub kode: String,
@@ -909,18 +915,26 @@ pub struct TaForm {
 }
 
 pub async fn ta_store(State(state): State<AppState>, jar: CookieJar, Form(form): Form<TaForm>) -> Response {
-    if let Err(resp) = require_operator(&state, &jar).await {
-        return resp;
+    let actor = match require_operator(&state, &jar).await {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
+    let kode = form.kode.trim();
+    let nama = form.nama.trim();
+    if kode.is_empty() || nama.is_empty() {
+        let jar = set_flash(jar, "error", "Kode dan nama tahun ajaran wajib diisi.");
+        return (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response();
     }
     if form.is_active.is_some() {
-        let _ = sqlx::query("UPDATE tahun_ajaran SET is_active = 0").execute(&state.pool).await;
+        let _ = sqlx::query("UPDATE tahun_ajaran SET is_active = 0 WHERE deleted_at IS NULL").execute(&state.pool).await;
     }
+    let uuid = Uuid::new_v4().to_string();
     let res = sqlx::query(
         "INSERT INTO tahun_ajaran (uuid, kode, nama, tanggal_mulai, tanggal_selesai, is_active) VALUES (?, ?, ?, ?, ?, ?)",
     )
-    .bind(Uuid::new_v4().to_string())
-    .bind(form.kode.trim())
-    .bind(form.nama.trim())
+    .bind(&uuid)
+    .bind(kode)
+    .bind(nama)
     .bind(form.tanggal_mulai.trim())
     .bind(form.tanggal_selesai.trim())
     .bind(if form.is_active.is_some() { 1i8 } else { 0i8 })
@@ -928,11 +942,99 @@ pub async fn ta_store(State(state): State<AppState>, jar: CookieJar, Form(form):
     .await;
 
     let jar = match res {
-        Ok(_) => set_flash(jar, "success", "Tahun ajaran berhasil ditambahkan."),
-        Err(_) => set_flash(jar, "error", "Gagal menambah tahun ajaran (kode harus unik)."),
+        Ok(_) => {
+            record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "CREATE_TA", "tahun_ajaran", Some(&uuid), nama, None).await;
+            set_flash(jar, "success", &format!("Tahun ajaran {} berhasil ditambahkan.", nama))
+        }
+        Err(_) => set_flash(jar, "error", "Gagal menambah tahun ajaran (kode harus unik & tanggal valid)."),
     };
     (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response()
 }
+
+pub async fn ta_update(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<u32>,
+    Form(form): Form<TaForm>,
+) -> Response {
+    let actor = match require_operator(&state, &jar).await {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
+    let kode = form.kode.trim();
+    let nama = form.nama.trim();
+    if kode.is_empty() || nama.is_empty() {
+        let jar = set_flash(jar, "error", "Kode dan nama tahun ajaran wajib diisi.");
+        return (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response();
+    }
+    if form.is_active.is_some() {
+        let _ = sqlx::query("UPDATE tahun_ajaran SET is_active = 0 WHERE deleted_at IS NULL AND id <> ?")
+            .bind(id)
+            .execute(&state.pool)
+            .await;
+    }
+    let res = sqlx::query(
+        "UPDATE tahun_ajaran SET kode = ?, nama = ?, tanggal_mulai = ?, tanggal_selesai = ?, is_active = ? \
+         WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(kode)
+    .bind(nama)
+    .bind(form.tanggal_mulai.trim())
+    .bind(form.tanggal_selesai.trim())
+    .bind(if form.is_active.is_some() { 1i8 } else { 0i8 })
+    .bind(id)
+    .execute(&state.pool)
+    .await;
+
+    let jar = match res {
+        Ok(_) => {
+            record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "UPDATE_TA", "tahun_ajaran", None, nama, None).await;
+            set_flash(jar, "success", &format!("Tahun ajaran {} berhasil diperbarui.", nama))
+        }
+        Err(_) => set_flash(jar, "error", "Gagal memperbarui tahun ajaran (kode mungkin sudah dipakai)."),
+    };
+    (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response()
+}
+
+pub async fn ta_delete(State(state): State<AppState>, jar: CookieJar, Path(id): Path<u32>) -> Response {
+    let actor = match require_operator(&state, &jar).await {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
+    let used: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tagihan_siswa WHERE tahun_ajaran_id = ?")
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap_or(0);
+
+    if used == 0 {
+        let _ = sqlx::query("DELETE FROM tahun_ajaran WHERE id = ?").bind(id).execute(&state.pool).await;
+    } else {
+        let suffix = format!("-DEL-{}", id);
+        let _ = sqlx::query("UPDATE tahun_ajaran SET kode = LEFT(CONCAT(kode, ?), 20), is_active = 0, deleted_at = NOW() WHERE id = ?")
+            .bind(&suffix)
+            .bind(id)
+            .execute(&state.pool)
+            .await;
+    }
+
+    // Pastikan tetap ada minimal 1 tahun ajaran aktif jika masih ada baris tersisa
+    let active_left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tahun_ajaran WHERE deleted_at IS NULL AND is_active = 1")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap_or(0);
+    if active_left == 0 {
+        let _ = sqlx::query("UPDATE tahun_ajaran SET is_active = 1 WHERE deleted_at IS NULL ORDER BY tanggal_mulai DESC LIMIT 1")
+            .execute(&state.pool)
+            .await;
+    }
+
+    record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "DELETE_TA", "tahun_ajaran", None, &format!("Hapus TA #{}", id), None).await;
+    let jar = set_flash(jar, "success", "Tahun ajaran berhasil dihapus.");
+    (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response()
+}
+
+// --- 2. CRUD KELAS / ROMBEL ---
 
 #[derive(Deserialize)]
 pub struct KelasForm {
@@ -943,27 +1045,101 @@ pub struct KelasForm {
 }
 
 pub async fn kelas_store(State(state): State<AppState>, jar: CookieJar, Form(form): Form<KelasForm>) -> Response {
-    if let Err(resp) = require_operator(&state, &jar).await {
-        return resp;
+    let actor = match require_operator(&state, &jar).await {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
+    let kode = form.kode.trim().to_uppercase();
+    let nama = form.nama_kelas.trim();
+    if kode.is_empty() || nama.is_empty() {
+        let jar = set_flash(jar, "error", "Kode dan nama kelas wajib diisi.");
+        return (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response();
     }
+    let uuid = Uuid::new_v4().to_string();
+    let tingkat = form.tingkat.clamp(1, 12);
     let res = sqlx::query(
         "INSERT INTO kelas (uuid, kode, nama_kelas, tingkat, wali_kelas, urutan, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)",
     )
-    .bind(Uuid::new_v4().to_string())
-    .bind(form.kode.trim().to_uppercase())
-    .bind(form.nama_kelas.trim())
-    .bind(form.tingkat)
+    .bind(&uuid)
+    .bind(&kode)
+    .bind(nama)
+    .bind(tingkat)
     .bind(form.wali_kelas.as_deref().map(str::trim).filter(|s| !s.is_empty()))
-    .bind(form.tingkat)
+    .bind(tingkat)
     .execute(&state.pool)
     .await;
 
     let jar = match res {
-        Ok(_) => set_flash(jar, "success", "Kelas berhasil ditambahkan."),
-        Err(_) => set_flash(jar, "error", "Gagal menambah kelas (kode harus unik)."),
+        Ok(_) => {
+            record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "CREATE_KELAS", "kelas", Some(&uuid), nama, None).await;
+            set_flash(jar, "success", &format!("Kelas {} berhasil ditambahkan.", nama))
+        }
+        Err(_) => set_flash(jar, "error", "Gagal menambah kelas (kode kelas harus unik)."),
     };
     (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response()
 }
+
+pub async fn kelas_update(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<u32>,
+    Form(form): Form<KelasForm>,
+) -> Response {
+    let actor = match require_operator(&state, &jar).await {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
+    let kode = form.kode.trim().to_uppercase();
+    let nama = form.nama_kelas.trim();
+    if kode.is_empty() || nama.is_empty() {
+        let jar = set_flash(jar, "error", "Kode dan nama kelas wajib diisi.");
+        return (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response();
+    }
+    let tingkat = form.tingkat.clamp(1, 12);
+    let res = sqlx::query(
+        "UPDATE kelas SET kode = ?, nama_kelas = ?, tingkat = ?, urutan = ?, wali_kelas = ? \
+         WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(&kode)
+    .bind(nama)
+    .bind(tingkat)
+    .bind(tingkat)
+    .bind(form.wali_kelas.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(id)
+    .execute(&state.pool)
+    .await;
+
+    let jar = match res {
+        Ok(_) => {
+            record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "UPDATE_KELAS", "kelas", None, nama, None).await;
+            set_flash(jar, "success", &format!("Kelas {} berhasil diperbarui.", nama))
+        }
+        Err(_) => set_flash(jar, "error", "Gagal memperbarui kelas (kode kelas mungkin bentrok)."),
+    };
+    (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response()
+}
+
+pub async fn kelas_delete(State(state): State<AppState>, jar: CookieJar, Path(id): Path<u32>) -> Response {
+    let actor = match require_operator(&state, &jar).await {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
+    let _ = sqlx::query("UPDATE siswa SET kelas_id = NULL WHERE kelas_id = ?").bind(id).execute(&state.pool).await;
+    let del = sqlx::query("DELETE FROM kelas WHERE id = ?").bind(id).execute(&state.pool).await;
+    if del.is_err() {
+        let suffix = format!("-DEL-{}", id);
+        let _ = sqlx::query("UPDATE kelas SET kode = LEFT(CONCAT(kode, ?), 20), is_active = 0, deleted_at = NOW() WHERE id = ?")
+            .bind(&suffix)
+            .bind(id)
+            .execute(&state.pool)
+            .await;
+    }
+    record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "DELETE_KELAS", "kelas", None, &format!("Hapus Kelas #{}", id), None).await;
+    let jar = set_flash(jar, "success", "Data kelas berhasil dihapus.");
+    (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response()
+}
+
+// --- 3. CRUD KATEGORI TARIF SISWA ---
 
 #[derive(Deserialize)]
 pub struct KategoriForm {
@@ -973,49 +1149,185 @@ pub struct KategoriForm {
 }
 
 pub async fn kategori_store(State(state): State<AppState>, jar: CookieJar, Form(form): Form<KategoriForm>) -> Response {
-    if let Err(resp) = require_operator(&state, &jar).await {
-        return resp;
+    let actor = match require_operator(&state, &jar).await {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
+    let kode = form.kode.trim().to_uppercase();
+    let nama = form.nama_kategori.trim();
+    if kode.is_empty() || nama.is_empty() {
+        let jar = set_flash(jar, "error", "Kode dan nama kategori wajib diisi.");
+        return (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response();
     }
+    let uuid = Uuid::new_v4().to_string();
     let res = sqlx::query(
         "INSERT INTO kategori_siswa (uuid, kode, nama_kategori, keterangan, is_active) VALUES (?, ?, ?, ?, 1)",
     )
-    .bind(Uuid::new_v4().to_string())
-    .bind(form.kode.trim().to_uppercase())
-    .bind(form.nama_kategori.trim())
+    .bind(&uuid)
+    .bind(&kode)
+    .bind(nama)
     .bind(form.keterangan.as_deref().map(str::trim).filter(|s| !s.is_empty()))
     .execute(&state.pool)
     .await;
 
     let jar = match res {
-        Ok(_) => set_flash(jar, "success", "Kategori tarif siswa berhasil ditambahkan."),
+        Ok(_) => {
+            record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "CREATE_KATEGORI", "kategori_siswa", Some(&uuid), nama, None).await;
+            set_flash(jar, "success", &format!("Kategori {} berhasil ditambahkan.", nama))
+        }
         Err(_) => set_flash(jar, "error", "Gagal menambah kategori (kode harus unik)."),
     };
     (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response()
 }
 
+pub async fn kategori_update(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<u32>,
+    Form(form): Form<KategoriForm>,
+) -> Response {
+    let actor = match require_operator(&state, &jar).await {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
+    let kode = form.kode.trim().to_uppercase();
+    let nama = form.nama_kategori.trim();
+    if kode.is_empty() || nama.is_empty() {
+        let jar = set_flash(jar, "error", "Kode dan nama kategori wajib diisi.");
+        return (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response();
+    }
+    let res = sqlx::query(
+        "UPDATE kategori_siswa SET kode = ?, nama_kategori = ?, keterangan = ? WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(&kode)
+    .bind(nama)
+    .bind(form.keterangan.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(id)
+    .execute(&state.pool)
+    .await;
+
+    let jar = match res {
+        Ok(_) => {
+            record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "UPDATE_KATEGORI", "kategori_siswa", None, nama, None).await;
+            set_flash(jar, "success", &format!("Kategori {} berhasil diperbarui.", nama))
+        }
+        Err(_) => set_flash(jar, "error", "Gagal memperbarui kategori (kode mungkin bentrok)."),
+    };
+    (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response()
+}
+
+pub async fn kategori_delete(State(state): State<AppState>, jar: CookieJar, Path(id): Path<u32>) -> Response {
+    let actor = match require_operator(&state, &jar).await {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
+    let _ = sqlx::query("UPDATE siswa SET kategori_siswa_id = NULL WHERE kategori_siswa_id = ?").bind(id).execute(&state.pool).await;
+    let del = sqlx::query("DELETE FROM kategori_siswa WHERE id = ?").bind(id).execute(&state.pool).await;
+    if del.is_err() {
+        let suffix = format!("-DEL-{}", id);
+        let _ = sqlx::query("UPDATE kategori_siswa SET kode = LEFT(CONCAT(kode, ?), 30), is_active = 0, deleted_at = NOW() WHERE id = ?")
+            .bind(&suffix)
+            .bind(id)
+            .execute(&state.pool)
+            .await;
+    }
+    record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "DELETE_KATEGORI", "kategori_siswa", None, &format!("Hapus Kategori #{}", id), None).await;
+    let jar = set_flash(jar, "success", "Kategori tarif siswa berhasil dihapus.");
+    (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response()
+}
+
+// --- 4. CRUD ASAL SEKOLAH / TK ---
+
 #[derive(Deserialize)]
 pub struct AsalForm {
     pub nama_sekolah: String,
+    pub alamat: Option<String>,
     pub is_internal_yayasan: Option<String>,
 }
 
 pub async fn asal_store(State(state): State<AppState>, jar: CookieJar, Form(form): Form<AsalForm>) -> Response {
-    if let Err(resp) = require_operator(&state, &jar).await {
-        return resp;
+    let actor = match require_operator(&state, &jar).await {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
+    let nama = form.nama_sekolah.trim();
+    if nama.is_empty() {
+        let jar = set_flash(jar, "error", "Nama asal sekolah wajib diisi.");
+        return (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response();
     }
+    let uuid = Uuid::new_v4().to_string();
     let res = sqlx::query(
-        "INSERT INTO asal_sekolah (uuid, nama_sekolah, is_internal_yayasan, is_active) VALUES (?, ?, ?, 1)",
+        "INSERT INTO asal_sekolah (uuid, nama_sekolah, alamat, is_internal_yayasan, is_active) VALUES (?, ?, ?, ?, 1)",
     )
-    .bind(Uuid::new_v4().to_string())
-    .bind(form.nama_sekolah.trim())
+    .bind(&uuid)
+    .bind(nama)
+    .bind(form.alamat.as_deref().map(str::trim).filter(|s| !s.is_empty()))
     .bind(if form.is_internal_yayasan.is_some() { 1i8 } else { 0i8 })
     .execute(&state.pool)
     .await;
 
     let jar = match res {
-        Ok(_) => set_flash(jar, "success", "Asal sekolah berhasil ditambahkan."),
-        Err(_) => set_flash(jar, "error", "Gagal menambah asal sekolah (nama sudah ada)."),
+        Ok(_) => {
+            record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "CREATE_ASAL_SEKOLAH", "asal_sekolah", Some(&uuid), nama, None).await;
+            set_flash(jar, "success", &format!("Asal sekolah {} berhasil ditambahkan.", nama))
+        }
+        Err(_) => set_flash(jar, "error", "Gagal menambah asal sekolah (nama sudah terdaftar)."),
     };
+    (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response()
+}
+
+pub async fn asal_update(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<u32>,
+    Form(form): Form<AsalForm>,
+) -> Response {
+    let actor = match require_operator(&state, &jar).await {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
+    let nama = form.nama_sekolah.trim();
+    if nama.is_empty() {
+        let jar = set_flash(jar, "error", "Nama asal sekolah wajib diisi.");
+        return (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response();
+    }
+    let res = sqlx::query(
+        "UPDATE asal_sekolah SET nama_sekolah = ?, alamat = ?, is_internal_yayasan = ? WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(nama)
+    .bind(form.alamat.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(if form.is_internal_yayasan.is_some() { 1i8 } else { 0i8 })
+    .bind(id)
+    .execute(&state.pool)
+    .await;
+
+    let jar = match res {
+        Ok(_) => {
+            record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "UPDATE_ASAL_SEKOLAH", "asal_sekolah", None, nama, None).await;
+            set_flash(jar, "success", &format!("Asal sekolah {} berhasil diperbarui.", nama))
+        }
+        Err(_) => set_flash(jar, "error", "Gagal memperbarui asal sekolah (nama mungkin sudah dipakai)."),
+    };
+    (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response()
+}
+
+pub async fn asal_delete(State(state): State<AppState>, jar: CookieJar, Path(id): Path<u32>) -> Response {
+    let actor = match require_operator(&state, &jar).await {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
+    let _ = sqlx::query("UPDATE siswa SET asal_sekolah_id = NULL WHERE asal_sekolah_id = ?").bind(id).execute(&state.pool).await;
+    let del = sqlx::query("DELETE FROM asal_sekolah WHERE id = ?").bind(id).execute(&state.pool).await;
+    if del.is_err() {
+        let suffix = format!(" [DEL-{}]", id);
+        let _ = sqlx::query("UPDATE asal_sekolah SET nama_sekolah = LEFT(CONCAT(nama_sekolah, ?), 150), is_active = 0, deleted_at = NOW() WHERE id = ?")
+            .bind(&suffix)
+            .bind(id)
+            .execute(&state.pool)
+            .await;
+    }
+    record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "DELETE_ASAL_SEKOLAH", "asal_sekolah", None, &format!("Hapus Asal Sekolah #{}", id), None).await;
+    let jar = set_flash(jar, "success", "Data asal sekolah berhasil dihapus.");
     (jar, Redirect::to(&state.url_path("/master/akademik"))).into_response()
 }
 

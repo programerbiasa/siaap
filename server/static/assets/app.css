@@ -79,3 +79,4 @@
 .w-56{width:14rem}
 @media (min-width:40rem){.sm\:col-span-2{grid-column:span 2 / span 2}}
 @media (min-width:48rem){.md\:flex{display:flex}.md\:hidden{display:none}}
+.max-h-72{max-height:18rem}
