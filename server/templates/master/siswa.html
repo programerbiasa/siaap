@@ -26,6 +26,17 @@
       jenisList: jenisList,
       tanggunganMap: tanggunganMap,
       addCells: [],
+      addAlumni: false,
+      addPotongan: 0,
+      addTahun: 0,
+      editTahun: 0,
+      tahunAktif: Number(payload.tahun_aktif || 0),
+      rincianMap: payload.rincian_map || {},
+      rincianOpen: false,
+      rincianId: '',
+      rincianNama: '',
+      editAlumni: false,
+      editPotongan: 0,
       editForm: {
         id: '',
         nis: '',
@@ -39,8 +50,11 @@
 
       openAddModal: function () {
         this.addCells = [];
+        this.addAlumni = false;
+        this.addPotongan = 0;
+        this.addTahun = this.tahunAktif || new Date().getFullYear();
         if (this.jenisList.length > 0) {
-          this.addCellTo(this.addCells);
+          this.addCellTo(this.addCells, 'add');
         }
         this.openAdd = true;
       },
@@ -58,6 +72,9 @@
           nama_wali: btn.dataset.wali || '',
           hp_wali: btn.dataset.hp || ''
         };
+        this.editAlumni = btn.dataset.alumni === 'true';
+        this.editTahun = Number(btn.dataset.tahun || 0) || this.tahunAktif;
+        this.editPotongan = Math.round(Number(btn.dataset.potongan || 0));
         var rawCells = this.tanggunganMap[sid] || [];
         this.editCells = rawCells.map(function (c) {
           return {
@@ -71,8 +88,9 @@
         this.openEdit = true;
       },
 
-      addCellTo: function (list) {
-        var first = this.jenisList.length > 0 ? this.jenisList[0] : null;
+      addCellTo: function (list, mode) {
+        var opts = this.optionsFor(mode === 'edit' ? this.editTahun : this.addTahun, null);
+        var first = opts.length > 0 ? opts[0] : null;
         list.push({
           tagihan_id: 0,
           jenis_transaksi_id: first ? Number(first.id) : 0,
@@ -80,6 +98,7 @@
           terbayar: 0,
           keterangan: ''
         });
+        this.onJenisChange(list[list.length - 1], mode);
       },
 
       removeCellFrom: function (list, idx) {
@@ -89,16 +108,123 @@
         list.splice(idx, 1);
       },
 
-      onJenisChange: function (cell) {
-        var jid = Number(cell.jenis_transaksi_id || 0);
+      isInfaqPembangunan: function (jid) {
         for (var i = 0; i < this.jenisList.length; i++) {
-          if (Number(this.jenisList[i].id) === jid) {
-            var defNom = Math.round(Number(this.jenisList[i].nominal_default || 0));
-            var minNom = Math.round(Number(cell.terbayar || 0));
-            cell.nominal = Math.max(defNom, minNom);
-            break;
+          if (Number(this.jenisList[i].id) === Number(jid)) {
+            var n = String(this.jenisList[i].nama || '').toLowerCase();
+            return n.indexOf('infaq') !== -1 && n.indexOf('pembangunan') !== -1;
           }
         }
+        return false;
+      },
+
+      defaultNominal: function (jid) {
+        for (var i = 0; i < this.jenisList.length; i++) {
+          if (Number(this.jenisList[i].id) === Number(jid)) {
+            return Math.round(Number(this.jenisList[i].nominal_default || 0));
+          }
+        }
+        return 0;
+      },
+
+      // Hitung nominal sel: tarif master, dikurangi Potongan Alumni TK bila Infaq Pembangunan
+      applyRule: function (cell, alumni, potongan) {
+        if (Number(cell.terbayar || 0) > 0) return;
+        var nom = this.defaultNominal(cell.jenis_transaksi_id);
+        var isInfaq = this.isInfaqPembangunan(cell.jenis_transaksi_id);
+        var tag = 'Potongan Alumni TK Kreatif Cendekia';
+        if (alumni && isInfaq && Number(potongan) > 0) {
+          nom = Math.max(0, nom - Math.round(Number(potongan)));
+          if (!cell.keterangan) cell.keterangan = tag;
+        } else if (cell.keterangan === tag) {
+          cell.keterangan = '';
+        }
+        cell.nominal = nom;
+      },
+
+      onJenisChange: function (cell, mode) {
+        if (mode === 'edit') {
+          this.applyRule(cell, this.editAlumni, this.editPotongan);
+        } else {
+          this.applyRule(cell, this.addAlumni, this.addPotongan);
+        }
+      },
+
+      refreshCells: function (mode) {
+        var list = mode === 'edit' ? this.editCells : this.addCells;
+        var alumni = mode === 'edit' ? this.editAlumni : this.addAlumni;
+        var pot = mode === 'edit' ? this.editPotongan : this.addPotongan;
+        for (var i = 0; i < list.length; i++) {
+          if (this.isInfaqPembangunan(list[i].jenis_transaksi_id)) {
+            this.applyRule(list[i], alumni, pot);
+          }
+        }
+      },
+
+      // Siswa lama (masuk sebelum tahun ajaran aktif) tidak lagi ditagih jenis 'Sekali Bayar' baru
+      optionsFor: function (tahun, cell) {
+        var t = Number(tahun || 0);
+        var out = [];
+        for (var i = 0; i < this.jenisList.length; i++) {
+          var j = this.jenisList[i];
+          var keep = (j.tipe !== 'SEKALI') || !t || !this.tahunAktif || t >= this.tahunAktif ||
+                     (cell && Number(cell.jenis_transaksi_id) === Number(j.id));
+          if (keep) out.push(j);
+        }
+        return out;
+      },
+
+      namaBulan: function (b) {
+        var n = ['', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+        return n[Number(b)] || '';
+      },
+
+      openRincianModal: function (btn) {
+        this.rincianId = String(btn.dataset.id || '');
+        this.rincianNama = btn.dataset.nama || '';
+        this.rincianOpen = true;
+      },
+
+      rincianRows: function () {
+        var rows = (this.rincianMap[this.rincianId] || []).slice();
+        rows.sort(function (a, b) { return (b.lalu ? 1 : 0) - (a.lalu ? 1 : 0); });
+        return rows;
+      },
+
+      rincianSum: function (field, lalu) {
+        var rows = this.rincianMap[this.rincianId] || [];
+        var s = 0;
+        for (var i = 0; i < rows.length; i++) {
+          if (lalu === null || !!rows[i].lalu === lalu) s += Number(rows[i][field] || 0);
+        }
+        return s;
+      },
+
+      tunggakanLalu: function (id) {
+        var rows = this.rincianMap[String(id)] || [];
+        var out = [];
+        for (var i = 0; i < rows.length; i++) { if (rows[i].lalu) out.push(rows[i]); }
+        return out;
+      },
+
+      tipeLabel: function (t) {        if (t === 'BULANAN') return 'Per Bulan';
+        if (t === 'TAHUNAN') return 'Tahunan';
+        return 'Sekali Bayar';
+      },
+
+      tipeOf: function (jid) {
+        for (var i = 0; i < this.jenisList.length; i++) {
+          if (Number(this.jenisList[i].id) === Number(jid)) return this.jenisList[i].tipe || 'SEKALI';
+        }
+        return 'SEKALI';
+      },
+
+      ringkas: function (list) {
+        var tot = { SEKALI: 0, TAHUNAN: 0, BULANAN: 0 };
+        for (var i = 0; i < list.length; i++) {
+          tot[this.tipeOf(list[i].jenis_transaksi_id)] += Math.max(0, Number(list[i].nominal || 0));
+        }
+        return 'Sekali ' + this.formatRp(tot.SEKALI) + ' · Tahunan ' + this.formatRp(tot.TAHUNAN) + ' · Per bulan ' + this.formatRp(tot.BULANAN);
       },
 
       totalNominal: function (list) {
@@ -163,7 +289,7 @@
                                 {% if s.nis %}{{ s.nis }}{% else %}-{% endif %}
                             </td>
                             <td class="px-4 py-3 font-semibold text-slate-900">{{ s.nama_lengkap }}</td>
-                            <td class="px-4 py-3 text-slate-700">{{ s.kelas_nama }}</td>
+                            <td class="px-4 py-3 text-slate-700">{{ s.kelas_nama }}{% if s.tahun_masuk > 0 %}<div class="text-xs text-slate-400">Masuk {{ s.tahun_masuk }}</div>{% endif %}</td>
                             <td class="px-4 py-3">
                                 <span class="px-2 py-0.5 rounded-full text-xs font-semibold {% if s.status == 'AKTIF' %}bg-emerald-100 text-emerald-800{% elif s.status == 'CALON_PPDB' %}bg-amber-100 text-amber-800{% else %}bg-slate-100 text-slate-600{% endif %}">
                                     {{ s.status }}
@@ -174,16 +300,17 @@
                                 {% if s.hp_wali %}<div class="text-slate-400">{{ s.hp_wali }}</div>{% endif %}
                             </td>
                             <td class="px-4 py-3 text-right">
-                                {% if s.jml_tanggungan > 0 %}
-                                    <div class="font-bold text-slate-800">{{ s.total_tanggungan | rupiah }}</div>
-                                    <div class="text-xs {% if s.sisa_tanggungan > 0 %}text-amber-700{% else %}text-emerald-700{% endif %}">
-                                        {{ s.jml_tanggungan }} item · {% if s.sisa_tanggungan > 0 %}Sisa {{ s.sisa_tanggungan | rupiah }}{% else %}Lunas{% endif %}
+                                {% if s.jml_tanggungan > 0 or s.tunggakan_lalu > 0 %}
+                                    <div class="font-bold text-slate-800">{{ s.saldo_total | rupiah }}</div>
+                                    <div class="text-xs {% if s.saldo_total > 0 %}text-amber-700{% else %}text-emerald-700{% endif %}">
+                                        {% if s.saldo_total > 0 %}Saldo belum lunas{% else %}Lunas{% endif %} · {{ s.jml_tanggungan }} item
                                     </div>
+                                    {% if s.tunggakan_lalu > 0 %}<div class="text-xs text-rose-600">Termasuk tunggakan lalu {{ s.tunggakan_lalu | rupiah }}</div>{% endif %}
                                 {% else %}
                                     <span class="text-xs text-slate-400">Belum diatur</span>
                                 {% endif %}
-                            </td>
-                            <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                                <button type="button" data-id="{{ s.id }}" data-nama="{{ s.nama_lengkap }}" @click="openRincianModal($el)" class="text-xs font-semibold text-slate-600 hover:underline cursor-pointer">Rincian</button>
+                            </td>                            <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
                                 <button type="button"
                                     data-id="{{ s.id }}"
                                     data-nis="{{ s.nis }}"
@@ -192,6 +319,9 @@
                                     data-status="{{ s.status }}"
                                     data-wali="{{ s.nama_wali }}"
                                     data-hp="{{ s.hp_wali }}"
+                                    data-alumni="{{ s.is_alumni_tk }}"
+                                    data-tahun="{{ s.tahun_masuk }}"
+                                    data-potongan="{{ s.potongan_alumni }}"
                                     @click="openEditModal($el)"
                                     class="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">
                                     Edit
@@ -261,6 +391,27 @@
                     </div>
                 </div>
 
+                
+                                {# Tahun Masuk #}
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Tahun Masuk</label>
+                        <input type="number" name="tahun_masuk" x-model.number="addTahun" min="1990" max="2100" placeholder="2026" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                    <p class="sm:col-span-2 text-xs text-slate-500 self-end pb-2">Siswa lama (masuk sebelum tahun ajaran aktif) tidak lagi ditawarkan tanggungan <strong>Sekali Bayar</strong>.</p>
+                </div>
+                {# Pilihan Alumni TK Kreatif Cendekia #}
+                <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2.5">
+                    <label class="flex items-center gap-2.5 text-sm text-emerald-900 cursor-pointer">
+                        <input type="checkbox" name="is_alumni_tk" value="1" x-model="addAlumni" @change="refreshCells('add')" class="rounded border-emerald-400">
+                        <span><strong>Alumni TK Kreatif Cendekia</strong></span>
+                    </label>
+                    <div x-show="addAlumni" x-cloak>
+                        <label class="block text-xs font-semibold text-emerald-800 mb-1">Nominal Potongan (Rp)</label>
+                        <input type="number" name="potongan_alumni" x-model.number="addPotongan" @input="refreshCells('add')" min="0" step="500" placeholder="Contoh: 500000" class="w-full rounded-xl border border-emerald-300 px-3 py-2 bg-white">
+                        <p class="text-xs text-emerald-700 mt-1">Otomatis mengurangi nominal tanggungan <strong>Infaq Pembangunan</strong>.</p>
+                    </div>
+                </div>
                 {# Bagian Tambah Cell Tanggungan Pembayaran #}
                 <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
                     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -269,7 +420,7 @@
                             <div class="text-xs text-slate-500">Pilih jenis pembayaran. Nominal dapat disesuaikan (misal potongan Alumni TK).</div>
                         </div>
                         <button type="button"
-                                @click="addCellTo(addCells)"
+                                @click="addCellTo(addCells, 'add')"
                                 :disabled="jenisList.length === 0"
                                 class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
                             + Tambah Cell
@@ -298,10 +449,10 @@
                                         <tr>
                                             <td class="p-2">
                                                 <select x-model.number="cell.jenis_transaksi_id"
-                                                        @change="onJenisChange(cell)"
+                                                        @change="onJenisChange(cell, 'add')"
                                                         class="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white text-xs">
-                                                    <template x-for="j in jenisList" :key="j.id">
-                                                        <option :value="j.id" x-text="j.nama"></option>
+                                                    <template x-for="j in optionsFor(addTahun, cell)" :key="j.id">
+                                                        <option :value="j.id" x-text="j.nama + ' · ' + tipeLabel(j.tipe)"></option>
                                                     </template>
                                                 </select>
                                             </td>
@@ -328,7 +479,7 @@
 
                     <div class="flex items-center justify-between text-xs pt-1">
                         <span class="text-slate-500" x-text="addCells.length + ' cell tanggungan'"></span>
-                        <span class="font-bold text-slate-800">Total Tanggungan: <span class="text-emerald-700" x-text="formatRp(totalNominal(addCells))"></span></span>
+                        <span class="font-bold text-slate-800">Total Tanggungan: <span class="text-emerald-700" x-text="ringkas(addCells)"></span></span>
                     </div>
                 </div>
 
@@ -388,6 +539,43 @@
                     </div>
                 </div>
 
+                
+                                {# Tahun Masuk #}
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Tahun Masuk</label>
+                        <input type="number" name="tahun_masuk" x-model.number="editTahun" min="1990" max="2100" placeholder="2026" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                    <p class="sm:col-span-2 text-xs text-slate-500 self-end pb-2">Siswa lama (masuk sebelum tahun ajaran aktif) tidak lagi ditawarkan tanggungan <strong>Sekali Bayar</strong>.</p>
+                </div>
+                {# Pilihan Alumni TK Kreatif Cendekia #}
+                <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2.5">
+                    <label class="flex items-center gap-2.5 text-sm text-emerald-900 cursor-pointer">
+                        <input type="checkbox" name="is_alumni_tk" value="1" x-model="editAlumni" @change="refreshCells('edit')" class="rounded border-emerald-400">
+                        <span><strong>Alumni TK Kreatif Cendekia</strong></span>
+                    </label>
+                    <div x-show="editAlumni" x-cloak>
+                        <label class="block text-xs font-semibold text-emerald-800 mb-1">Nominal Potongan (Rp)</label>
+                        <input type="number" name="potongan_alumni" x-model.number="editPotongan" @input="refreshCells('edit')" min="0" step="500" placeholder="Contoh: 500000" class="w-full rounded-xl border border-emerald-300 px-3 py-2 bg-white">
+                        <p class="text-xs text-emerald-700 mt-1">Otomatis mengurangi nominal tanggungan <strong>Infaq Pembangunan</strong>.</p>
+                    </div>
+                </div>
+                                {# Tunggakan tahun sebelumnya (terbawa saat naik kelas) #}
+                <template x-if="tunggakanLalu(editForm.id).length > 0">
+                    <div class="rounded-xl border border-amber-300 bg-amber-50 p-3.5 space-y-2">
+                        <div class="text-xs font-bold uppercase tracking-wide text-amber-900">Tanggungan Tahun Sebelumnya (Belum Lunas)</div>
+                        <template x-for="(r, ri) in tunggakanLalu(editForm.id)" :key="ri">
+                            <div class="flex items-center justify-between text-xs text-amber-900">
+                                <span x-text="r.ta_nama + ' · ' + r.nama + (r.periode_bulan ? ' (' + namaBulan(r.periode_bulan) + ')' : '')"></span>
+                                <strong x-text="formatRp(r.sisa)"></strong>
+                            </div>
+                        </template>
+                        <div class="flex items-center justify-between text-xs pt-2 border-t border-amber-200 text-amber-900">
+                            <span>Terbawa otomatis saat naik kelas. Dilunasi lewat menu Pembayaran.</span>
+                            <strong x-text="formatRp(tunggakanLalu(editForm.id).reduce(function (s, r) { return s + Number(r.sisa || 0); }, 0))"></strong>
+                        </div>
+                    </div>
+                </template>
                 {# Bagian Cell Tanggungan Pembayaran pada Edit Siswa #}
                 <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
                     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -396,7 +584,7 @@
                             <div class="text-xs text-slate-500">Tambah atau sesuaikan cell tanggungan pembayaran siswa.</div>
                         </div>
                         <button type="button"
-                                @click="addCellTo(editCells)"
+                                @click="addCellTo(editCells, 'edit')"
                                 :disabled="jenisList.length === 0"
                                 class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
                             + Tambah Cell
@@ -419,10 +607,10 @@
                                         <tr>
                                             <td class="p-2">
                                                 <select x-model.number="cell.jenis_transaksi_id"
-                                                        @change="onJenisChange(cell)"
+                                                        @change="onJenisChange(cell, 'edit')"
                                                         class="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white text-xs">
-                                                    <template x-for="j in jenisList" :key="j.id">
-                                                        <option :value="j.id" x-text="j.nama"></option>
+                                                    <template x-for="j in optionsFor(editTahun, cell)" :key="j.id">
+                                                        <option :value="j.id" x-text="j.nama + ' · ' + tipeLabel(j.tipe)"></option>
                                                     </template>
                                                 </select>
                                             </td>
@@ -461,7 +649,7 @@
 
                     <div class="flex items-center justify-between text-xs pt-1">
                         <span class="text-slate-500" x-text="editCells.length + ' cell tanggungan'"></span>
-                        <span class="font-bold text-slate-800">Total Tanggungan: <span class="text-emerald-700" x-text="formatRp(totalNominal(editCells))"></span></span>
+                        <span class="font-bold text-slate-800">Total Tanggungan: <span class="text-emerald-700" x-text="ringkas(editCells)"></span></span>
                     </div>
                 </div>
 
@@ -473,6 +661,53 @@
         </div>
     </div>
 
+    {# Modal Rincian Tanggungan & Saldo #}
+    <div x-show="rincianOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
+        <div @click.away="rincianOpen = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl p-6 my-8">
+            <div class="flex items-start justify-between mb-3">
+                <div>
+                    <h3 class="font-bold text-slate-900 text-base">Rincian Tanggungan Pembayaran</h3>
+                    <div class="text-xs text-slate-500" x-text="rincianNama"></div>
+                </div>
+                <button type="button" @click="rincianOpen = false" class="text-sm text-slate-500 hover:text-slate-800 cursor-pointer">Tutup</button>
+            </div>
+            <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="w-full text-xs text-left">
+                    <thead class="bg-slate-100 text-slate-600 border-b border-slate-200">
+                        <tr>
+                            <th class="px-2.5 py-2">Tahun Ajaran</th>
+                            <th class="px-2.5 py-2">Tanggungan</th>
+                            <th class="px-2.5 py-2 text-right">Nominal</th>
+                            <th class="px-2.5 py-2 text-right">Dibayar</th>
+                            <th class="px-2.5 py-2 text-right">Sisa</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        <template x-for="(r, ri) in rincianRows()" :key="ri">
+                            <tr :class="r.lalu ? 'bg-amber-50' : ''">
+                                <td class="px-2.5 py-2">
+                                    <span x-text="r.ta_nama"></span>
+                                    <span x-show="r.lalu" class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">Tunggakan</span>
+                                </td>
+                                <td class="px-2.5 py-2" x-text="r.nama + (r.periode_bulan ? ' (' + namaBulan(r.periode_bulan) + ')' : '')"></td>
+                                <td class="px-2.5 py-2 text-right" x-text="formatRp(r.nominal)"></td>
+                                <td class="px-2.5 py-2 text-right text-emerald-700" x-text="formatRp(r.terbayar)"></td>
+                                <td class="px-2.5 py-2 text-right font-semibold" x-text="formatRp(r.sisa)"></td>
+                            </tr>
+                        </template>
+                        <template x-if="rincianRows().length === 0">
+                            <tr><td colspan="5" class="px-2.5 py-6 text-center text-slate-500">Belum ada tanggungan.</td></tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+            <div class="mt-3 space-y-1 text-xs">
+                <div class="flex justify-between"><span class="text-slate-500">Sisa tahun ajaran berjalan</span><strong x-text="formatRp(rincianSum('sisa', false))"></strong></div>
+                <div class="flex justify-between"><span class="text-amber-800">Tunggakan tahun sebelumnya</span><strong class="text-amber-800" x-text="formatRp(rincianSum('sisa', true))"></strong></div>
+                <div class="flex justify-between pt-2 border-t border-slate-200 text-sm"><span class="font-bold text-slate-800">Total Saldo Tanggungan</span><strong class="text-emerald-700" x-text="formatRp(rincianSum('sisa', null))"></strong></div>
+            </div>
+        </div>
+    </div>
     {# Modal Impor Excel .xlsx #}
     <div x-show="openImport" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
         <div @click.away="openImport = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">

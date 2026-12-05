@@ -109,3 +109,9 @@
 .bg-slate-50\/70{background-color:rgba(248,250,252,0.7)}
 .space-y-2\.5>:not([hidden])~:not([hidden]){margin-top:0.625rem}
 .space-y-3\.5>:not([hidden])~:not([hidden]){margin-top:0.875rem}
+
+.space-y-1>:not([hidden])~:not([hidden]){margin-top:0.25rem}
+.border-amber-300{border-color:#fcd34d}
+.space-y-2>:not([hidden])~:not([hidden]){margin-top:0.5rem}
+.text-amber-900{color:#78350f}
+.self-end{align-self:flex-end}

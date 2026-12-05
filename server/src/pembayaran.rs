@@ -41,6 +41,34 @@ pub async fn ensure_spp_schema_and_defaults(pool: &MySqlPool) {
         .await;
     }
 
+    let has_pot_siswa: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM information_schema.COLUMNS \
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'siswa' AND COLUMN_NAME = 'potongan_alumni'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap_or(1);
+    if has_pot_siswa == 0 {
+        let _ = sqlx::query(
+            "ALTER TABLE siswa ADD COLUMN potongan_alumni DECIMAL(15,2) NOT NULL DEFAULT 0.00 AFTER is_alumni_tk",
+        )
+        .execute(pool)
+        .await;
+    }
+
+    let has_thn_masuk: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM information_schema.COLUMNS \
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'siswa' AND COLUMN_NAME = 'tahun_masuk'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap_or(1);
+    if has_thn_masuk == 0 {
+        let _ = sqlx::query("ALTER TABLE siswa ADD COLUMN tahun_masuk SMALLINT UNSIGNED NULL AFTER kelas_id")
+            .execute(pool)
+            .await;
+    }
+
     let has_potongan: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM information_schema.COLUMNS \
          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'jenis_transaksi' AND COLUMN_NAME = 'potongan_alumni_tk'",
