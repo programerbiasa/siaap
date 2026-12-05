@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="id" class="h-full bg-slate-100">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#059669">
+    <title>Loket Kasir SPP — {{ branding.display_name }}</title>
+    <link rel="manifest" href="{{ base_path }}/manifest.webmanifest">
+    {% if branding.logo_url %}
+        <link rel="icon" href="{{ branding.logo_url }}">
+    {% endif %}
+    <link rel="stylesheet" href="{{ base_path }}/assets/app.css">
+    <script defer src="{{ base_path }}/assets/kasir.js"></script>
+    <script defer src="{{ base_path }}/assets/app.js"></script>
+    <style>
+        [x-cloak] { display: none !important; }
+        .kasir-layout {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 1.25rem;
+            align-items: start;
+        }
+        @media (min-width: 1024px) {
+            .kasir-layout {
+                grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+            }
+        }
+        .siaap-popup-wrap { position: relative; }
+        .siaap-popup-menu {
+            position: absolute;
+            right: 0;
+            top: calc(100% + 8px);
+            width: 256px;
+            background: #fff;
+            color: #1e293b;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            box-shadow: 0 18px 36px -8px rgba(15, 23, 42, 0.22);
+            z-index: 60;
+            overflow: hidden;
+        }
+        .siaap-menu-link {
+            display: block;
+            padding: 8px 14px;
+            font-size: 13px;
+            font-weight: 500;
+            color: #334155;
+            border-radius: 10px;
+        }
+        .siaap-menu-link:hover { background: #f1f5f9; color: #0f172a; }
+        .siaap-menu-link.is-active { background: #ecfdf5; color: #047857; font-weight: 700; }
+
+        /* Area Cetak Struk Termal / Kuitansi Kasir */
+        .print-only-receipt { display: none; }
+        @media print {
+            @page { margin: 6mm; }
+            body * { visibility: hidden; }
+            .print-only-receipt, .print-only-receipt * { visibility: visible; }
+            .print-only-receipt {
+                display: block !important;
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                max-width: 340px;
+                font-family: 'Courier New', Courier, monospace;
+                font-size: 12px;
+                color: #000;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-full flex flex-col text-slate-800 antialiased" x-data="siaapKasirApp()">
+    <script id="siaap-kasir-init" type="application/json">{"basePath":"{{ base_path }}","operator":{{ initial_operator_json | safe }}}</script>
+
+    {# ==================== TOP HEADER KASIR ==================== #}
+    <header class="sticky top-0 z-40 bg-slate-900 text-white border-b border-slate-800 shadow-sm no-print">
+        <div class="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                {% if branding.logo_url %}
+                    <img src="{{ branding.logo_url }}" alt="Logo" class="h-9 w-9 rounded-lg object-contain bg-white/10 p-1 shrink-0">
+                {% else %}
+                    <div class="h-9 w-9 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-white text-sm shrink-0">
+                        {{ branding.short_name | slice(end=2) | upper }}
+                    </div>
+                {% endif %}
+                <div class="leading-tight truncate">
+                    <div class="font-bold text-sm text-white flex items-center gap-2">
+                        <span>Loket Kasir {{ branding.short_name }}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                              :class="isOnline ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'"
+                              x-text="isOnline ? 'Online' : 'Mode Offline'"></span>
+                    </div>
+                    <div class="text-[11px] text-slate-400 truncate">{{ branding.instansi }}</div>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <template x-if="installPromptEvent">
+                    <button type="button" @click="installPwa()"
+                            class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
+                        Install Aplikasi
+                    </button>
+                </template>
+
+                <template x-if="operator">
+                    <button type="button" @click="syncNow()"
+                            class="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer">
+                        <span x-show="!syncing" x-text="pendingCount > 0 ? ('Sync (' + pendingCount + ')') : 'Sync'"></span>
+                        <span x-show="syncing">Sinkron...</span>
+                    </button>
+                </template>
+
+                {# Menu Popup Pojok Kanan Atas + Pembatas Logout di Bawah #}
+                <template x-if="operator">
+                    <div class="siaap-popup-wrap" @click.away="menuOpen = false" @keydown.escape.window="menuOpen = false">
+                        <button type="button" @click="menuOpen = !menuOpen"
+                                class="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 cursor-pointer">
+                            <div class="hidden sm:block text-right leading-tight">
+                                <div class="text-xs font-semibold text-white" x-text="operator.nama_lengkap"></div>
+                                <div class="text-[10px] text-slate-400" x-text="operator.role_label"></div>
+                            </div>
+                            <svg class="w-5 h-5 text-slate-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
+                            </svg>
+                        </button>
+
+                        <div x-show="menuOpen" x-cloak class="siaap-popup-menu">
+                            <div class="px-4 py-3 bg-slate-50 border-b border-slate-100">
+                                <div class="text-xs font-bold text-slate-900 truncate" x-text="operator.nama_lengkap"></div>
+                                <div class="text-[11px] text-slate-500" x-text="'Sync: ' + lastSyncText"></div>
+                            </div>
+                            <div class="p-1.5 space-y-0.5">
+                                <a href="{{ base_path }}/kasir" class="siaap-menu-link is-active">Loket Kasir Web (PWA)</a>
+                                <a href="{{ base_path }}/dashboard" class="siaap-menu-link">Dashboard Admin</a>
+                                <a href="{{ base_path }}/pembayaran" class="siaap-menu-link">Kelola Tagihan Massal</a>
+                                <a href="{{ base_path }}/master/siswa" class="siaap-menu-link">Data Siswa</a>
+                                <a href="{{ base_path }}/laporan/pembayaran" class="siaap-menu-link">Laporan Pembayaran</a>
+                                <a href="{{ base_path }}/cek-tagihan" target="_blank" class="siaap-menu-link">Portal Wali Murid &nearr;</a>
+                            </div>
+                            <div class="border-t border-slate-200 p-1.5 bg-slate-50/60">
+                                <button type="button" @click="logoutKasir()"
+                                        class="w-full flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer">
+                                    <span>Keluar</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </header>
+
+    {# ==================== LAYAR LOGIN MANDIRI KASIR (ONLINE & OFFLINE) ==================== #}
+    <template x-if="!operator">
+        <main class="flex-1 flex items-center justify-center p-4">
+            <div class="w-full max-w-md bg-white rounded-2xl shadow-lg border border-slate-200 p-6">
+                <div class="text-center mb-5">
+                    <h1 class="text-lg font-bold text-slate-900">Masuk Loket Kasir {{ branding.short_name }}</h1>
+                    <p class="text-xs text-slate-500 mt-1">Tetap dapat digunakan saat listrik/jaringan padam setelah login pertama.</p>
+                </div>
+                <template x-if="loginErr">
+                    <div class="mb-4 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-800" x-text="loginErr"></div>
+                </template>
+                <form @submit.prevent="submitKasirLogin()" class="space-y-3.5 text-sm">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Username Petugas TU</label>
+                        <input type="text" x-model="loginUser" required autofocus placeholder="Masukkan username"
+                               class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Kata Sandi</label>
+                        <input type="password" x-model="loginPass" required placeholder="Masukkan kata sandi"
+                               class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5">
+                    </div>
+                    <button type="submit" :disabled="loginBusy"
+                            class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">
+                        <span x-text="loginBusy ? 'Memverifikasi...' : 'Buka Loket Kasir'"></span>
+                    </button>
+                </form>
+            </div>
+        </main>
+    </template>
+
+    {# ==================== AREA UTAMA POS LOKET KASIR ==================== #}
+    <template x-if="operator">
+        <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-5 space-y-4 no-print">
+            <template x-if="flashMsg">
+                <div class="rounded-xl border px-4 py-2.5 text-sm font-medium"
+                     :class="flashErr ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'"
+                     x-text="flashMsg"></div>
+            </template>
+
+            <template x-if="!isOnline || pendingCount > 0">
+                <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                        <strong x-text="isOnline ? 'Menunggu Sinkronisasi:' : 'Mode Offline Aktif:'"></strong>
+                        Transaksi tetap tersimpan aman di browser ini (<strong x-text="pendingCount"></strong> antrean belum terkirim ke server).
+                    </span>
+                    <button type="button" @click="syncNow()" class="px-3 py-1 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer">
+                        Kirim Sekarang
+                    </button>
+                </div>
+            </template>
+
+            <div class="kasir-layout">
+                {# KOLOM KIRI: CARI & PILIH SISWA #}
+                <section class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                    <div class="p-4 border-b border-slate-100 space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <h2 class="font-bold text-slate-900 text-sm">1. Cari Siswa</h2>
+                            <span class="text-xs text-slate-400" x-text="siswaList.length + ' siswa'"></span>
+                        </div>
+                        <div class="flex gap-2">
+                            <input type="search" x-model="searchQ" placeholder="Ketik nama atau NIS siswa..."
+                                   class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                            <select x-model="kelasFilter" class="rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white">
+                                <option value="0">Semua Kelas</option>
+                                <template x-for="k in kelasList" :key="k.id">
+                                    <option :value="k.id" x-text="k.nama_kelas"></option>
+                                </template>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
+                        <template x-if="filteredSiswa().length === 0">
+                            <div class="p-8 text-center text-xs text-slate-500">Siswa tidak ditemukan.</div>
+                        </template>
+                        <template x-for="s in filteredSiswa()" :key="s.id">
+                            <button type="button" @click="selectSiswa(s)"
+                                    class="w-full text-left px-4 py-3 transition flex items-center justify-between gap-3 cursor-pointer"
+                                    :class="Number(selectedSiswaId) === Number(s.id) ? 'bg-emerald-50/80 border-l-4 border-emerald-600' : 'hover:bg-slate-50'">
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span class="font-semibold text-sm text-slate-900 truncate" x-text="s.nama_lengkap"></span>
+                                        <template x-if="s.is_alumni_tk">
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800">Alumni TK</span>
+                                        </template>
+                                    </div>
+                                    <div class="text-xs text-slate-500 mt-0.5" x-text="s.kelas_nama + ' · NIS: ' + s.nis"></div>
+                                </div>
+                                <div class="text-right shrink-0">
+                                    <div class="text-xs font-bold"
+                                         :class="siswaTotalSisa(s.id) > 0 ? 'text-rose-700' : 'text-emerald-700'"
+                                         x-text="siswaTotalSisa(s.id) > 0 ? formatRupiah(siswaTotalSisa(s.id)) : 'Lunas'"></div>
+                                    <div class="text-[10px] text-slate-400" x-text="siswaTagihan(s.id).length + ' tagihan'"></div>
+                                </div>
+                            </button>
+                        </template>
+                    </div>
+                </section>
+
+                {# KOLOM KANAN: TAGIHAN SISWA & FORM KASIR CICILAN #}
+                <section class="space-y-4">
+                    <template x-if="!selectedSiswa()">
+                        <div class="bg-white rounded-2xl border border-slate-200 p-12 text-center shadow-xs">
+                            <div class="text-sm font-semibold text-slate-700">Pilih Siswa di Sebelah Kiri</div>
+                            <p class="text-xs text-slate-500 mt-1">Ketik nama atau NIS siswa untuk melihat tagihan SPP, potongan Alumni TK, menerima cicilan, &amp; mencetak struk.</p>
+                        </div>
+                    </template>
+
+                    <template x-if="selectedSiswa()">
+                        <div class="space-y-4">
+                            {# Kartu Identitas Siswa & Daftar Tagihan #}
+                            <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                                <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                                    <div>
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <h2 class="font-bold text-slate-900 text-base" x-text="selectedSiswa().nama_lengkap"></h2>
+                                            <template x-if="selectedSiswa().is_alumni_tk">
+                                                <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Alumni TK (Hak Potongan)</span>
+                                            </template>
+                                        </div>
+                                        <div class="text-xs text-slate-500 mt-0.5"
+                                             x-text="'Kelas: ' + selectedSiswa().kelas_nama + ' · NIS: ' + selectedSiswa().nis + (selectedSiswa().nama_wali ? (' · Wali: ' + selectedSiswa().nama_wali) : '')"></div>
+                                    </div>
+                                    <button type="button" @click="modalBuatTagihan = true"
+                                            class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                                        + Tagihan Baru
+                                    </button>
+                                </div>
+
+                                <div class="divide-y divide-slate-100">
+                                    <template x-if="siswaTagihan(selectedSiswa().id).length === 0">
+                                        <div class="p-6 text-center text-xs text-slate-500">
+                                            Siswa ini belum memiliki tagihan. Klik <strong>+ Tagihan Baru</strong> untuk membuat tagihan SPP / Uang Pangkal.
+                                        </div>
+                                    </template>
+
+                                    <template x-for="t in siswaTagihan(selectedSiswa().id)" :key="t.uuid">
+                                        <div @click="selectTagihan(t)"
+                                             class="px-5 py-3.5 transition cursor-pointer"
+                                             :class="selectedTagihanUuid === t.uuid ? 'bg-emerald-50/60' : 'hover:bg-slate-50'">
+                                            <div class="flex items-start justify-between gap-3">
+                                                <div>
+                                                    <div class="flex items-center gap-2 flex-wrap">
+                                                        <span class="font-semibold text-sm text-slate-900" x-text="t.jenis_nama"></span>
+                                                        <span class="text-xs text-slate-500" x-text="'(' + t.periode_label + ')'"></span>
+                                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                                                              :class="t.status === 'PAID' ? 'bg-emerald-100 text-emerald-800' : (t.status === 'PARTIAL' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800')"
+                                                              x-text="t.status === 'PAID' ? 'LUNAS' : (t.status === 'PARTIAL' ? 'CICILAN' : 'BELUM BAYAR')"></span>
+                                                    </div>
+                                                    <template x-if="t.diskon_snapshot > 0">
+                                                        <div class="text-[11px] font-semibold text-emerald-700 mt-0.5"
+                                                             x-text="'Tarif ' + formatRupiah(t.nominal_awal) + ' — Potongan Alumni TK ' + formatRupiah(t.diskon_snapshot)"></div>
+                                                    </template>
+                                                </div>
+                                                <div class="text-right shrink-0">
+                                                    <div class="text-sm font-bold text-slate-900" x-text="formatRupiah(t.nominal_netto)"></div>
+                                                    <template x-if="t.sisa_tagihan > 0">
+                                                        <div class="text-xs font-semibold text-rose-700" x-text="'Sisa: ' + formatRupiah(t.sisa_tagihan)"></div>
+                                                    </template>
+                                                </div>
+                                            </div>
+
+                                            <template x-if="t.riwayat && t.riwayat.length > 0">
+                                                <div class="mt-2 pt-2 border-t border-slate-100 space-y-1">
+                                                    <template x-for="(rw, rIdx) in t.riwayat" :key="rw.uuid">
+                                                        <div class="flex items-center justify-between text-[11px] text-slate-600">
+                                                            <span x-text="'Cicilan #' + (rIdx + 1) + ' · ' + formatTanggal(rw.tanggal_bayar) + ' (' + rw.metode_nama + ')'"></span>
+                                                            <div class="flex items-center gap-2">
+                                                                <strong class="text-slate-800" x-text="formatRupiah(rw.nominal)"></strong>
+                                                                <button type="button" @click.stop="openReprintReceipt(selectedSiswa(), t, rw)"
+                                                                        class="text-emerald-700 font-semibold hover:underline cursor-pointer">Struk</button>
+                                                            </div>
+                                                        </div>
+                                                    </template>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+
+                            {# Panel Input Pembayaran / Cicilan Kasir #}
+                            <template x-if="selectedTagihan() && selectedTagihan().status !== 'PAID'">
+                                <form @submit.prevent="simpanBayarKasir()" class="bg-white rounded-2xl border border-emerald-300 shadow-xs p-5 space-y-4">
+                                    <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                                        <div>
+                                            <h3 class="font-bold text-slate-900 text-sm">2. Terima Pembayaran / Cicilan</h3>
+                                            <p class="text-xs text-slate-500" x-text="selectedTagihan().jenis_nama + ' (' + selectedTagihan().periode_label + ')'"></p>
+                                        </div>
+                                        <div class="text-right">
+                                            <div class="text-[11px] text-slate-500">Sisa Tagihan</div>
+                                            <div class="text-lg font-bold text-rose-700" x-text="formatRupiah(selectedTagihan().sisa_tagihan)"></div>
+                                        </div>
+                                    </div>
+
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                                        <div>
+                                            <label class="block text-xs font-semibold text-slate-700 mb-1">Nominal Dibayar (Rp) *</label>
+                                            <input type="number" x-model="nominalBayar" @input="uangDiterima = nominalBayar" required min="1" :max="selectedTagihan().sisa_tagihan" step="500"
+                                                   :readonly="!selectedTagihan().bisa_dicicil"
+                                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold text-base text-slate-900">
+                                            <div class="flex items-center gap-1.5 mt-1.5" x-show="selectedTagihan().bisa_dicicil">
+                                                <button type="button" @click="setPct(25)" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-xs font-semibold cursor-pointer">25%</button>
+                                                <button type="button" @click="setPct(50)" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-xs font-semibold cursor-pointer">50%</button>
+                                                <button type="button" @click="setPct(100)" class="px-2 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-xs font-semibold cursor-pointer">Lunas</button>
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <label class="block text-xs font-semibold text-slate-700 mb-1">Uang Diterima (Hitung Kembalian)</label>
+                                            <input type="number" x-model="uangDiterima" min="0" step="500"
+                                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 text-base">
+                                            <div class="text-xs mt-1.5 font-semibold text-emerald-700"
+                                                 x-text="'Kembalian: ' + formatRupiah(kembalian())"></div>
+                                        </div>
+                                    </div>
+
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                                        <div>
+                                            <label class="block text-xs font-semibold text-slate-700 mb-1">Metode Pembayaran</label>
+                                            <select x-model="metodeId" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
+                                                <template x-for="m in metodeList" :key="m.id">
+                                                    <option :value="m.id" x-text="m.nama_metode"></option>
+                                                </template>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan (Opsional)</label>
+                                            <input type="text" x-model="ketBayar" placeholder="Misal: Cicilan ke-1"
+                                                   class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                                        </div>
+                                    </div>
+
+                                    <button type="submit"
+                                            class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm cursor-pointer">
+                                        Simpan Pembayaran &amp; Tampilkan Struk
+                                    </button>
+                                </form>
+                            </template>
+                        </div>
+                    </template>
+                </section>
+            </div>
+        </main>
+    </template>
+
+    {# ==================== MODAL BUAT TAGIHAN BARU DI KASIR ==================== #}
+    <div x-show="modalBuatTagihan" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 no-print">
+        <div @click.away="modalBuatTagihan = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">
+            <h3 class="font-bold text-slate-900 text-base mb-1">Buat Tagihan Siswa</h3>
+            <p class="text-xs text-slate-500 mb-4" x-text="selectedSiswa() ? (selectedSiswa().nama_lengkap + (selectedSiswa().is_alumni_tk ? ' — Alumni TK (Otomatis Potongan)' : '')) : ''"></p>
+            <form @submit.prevent="buatTagihanKasir()" class="space-y-3 text-sm">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Jenis Pembayaran *</label>
+                    <select x-model="newTagihanJenisId" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <option value="">-- Pilih Jenis Pembayaran --</option>
+                        <template x-for="j in jenisList" :key="j.id">
+                            <option :value="j.id" x-text="j.nama + ' (' + formatRupiah(j.nominal_default) + ')'"></option>
+                        </template>
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Bulan (Jika Bulanan)</label>
+                        <select x-model="newTagihanBulan" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                            <option value="1">Januari</option><option value="2">Februari</option><option value="3">Maret</option>
+                            <option value="4">April</option><option value="5">Mei</option><option value="6">Juni</option>
+                            <option value="7">Juli</option><option value="8">Agustus</option><option value="9">September</option>
+                            <option value="10">Oktober</option><option value="11">November</option><option value="12">Desember</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Tahun</label>
+                        <input type="number" x-model="newTagihanTahun" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan (Opsional)</label>
+                    <input type="text" x-model="newTagihanCatatan" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" @click="modalBuatTagihan = false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Buat Tagihan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    {# ==================== MODAL STRUK PEMBAYARAN SIAP CETAK ==================== #}
+    <div x-show="receiptModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 no-print">
+        <div @click.away="receiptModal = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm p-5">
+            <template x-if="receiptData">
+                <div class="space-y-3 text-xs">
+                    <div class="text-center border-b border-dashed border-slate-300 pb-3">
+                        <div class="font-bold text-sm text-slate-900">{{ branding.instansi }}</div>
+                        <div class="text-[11px] text-slate-500" x-text="receiptData.nomor_kuitansi + ' · ' + receiptData.tanggal"></div>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="flex justify-between"><span class="text-slate-500">Siswa:</span><strong x-text="receiptData.siswa_nama"></strong></div>
+                        <div class="flex justify-between"><span class="text-slate-500">Kelas / NIS:</span><span x-text="receiptData.kelas_nama + ' / ' + receiptData.siswa_nis"></span></div>
+                        <div class="flex justify-between"><span class="text-slate-500">Pembayaran:</span><strong x-text="receiptData.jenis_nama + ' (' + receiptData.periode_label + ')'"></strong></div>
+                        <template x-if="receiptData.diskon_snapshot > 0">
+                            <div class="flex justify-between text-emerald-700"><span>Potongan Alumni TK:</span><span x-text="'- ' + formatRupiah(receiptData.diskon_snapshot)"></span></div>
+                        </template>
+                        <div class="flex justify-between pt-1 border-t border-dashed border-slate-200 text-sm">
+                            <span class="font-bold">Dibayar:</span>
+                            <strong class="text-emerald-700" x-text="formatRupiah(receiptData.nominal_bayar)"></strong>
+                        </div>
+                        <template x-if="receiptData.kembalian > 0">
+                            <div class="flex justify-between"><span>Kembalian:</span><span x-text="formatRupiah(receiptData.kembalian)"></span></div>
+                        </template>
+                        <div class="flex justify-between">
+                            <span class="text-slate-500">Status / Sisa:</span>
+                            <strong x-text="receiptData.status_label + (receiptData.sisa_tagihan > 0 ? (' (Sisa ' + formatRupiah(receiptData.sisa_tagihan) + ')') : '')"></strong>
+                        </div>
+                        <div class="flex justify-between"><span class="text-slate-500">Petugas:</span><span x-text="receiptData.operator_name"></span></div>
+                    </div>
+                    <div class="flex gap-2 pt-3 border-t border-slate-100">
+                        <button type="button" @click="receiptModal = false" class="flex-1 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold cursor-pointer">Tutup</button>
+                        <button type="button" @click="printReceiptNow()" class="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">Cetak Struk</button>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+
+    {# ==================== FORMAT CETAK STRUK TERMAL ==================== #}
+    <div class="print-only-receipt">
+        <template x-if="receiptData">
+            <div>
+                <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:6px; margin-bottom:6px;">
+                    <div style="font-weight:bold; font-size:14px;">{{ branding.instansi }}</div>
+                    <div>BUKTI PEMBAYARAN SEKOLAH</div>
+                    <div x-text="receiptData.nomor_kuitansi"></div>
+                </div>
+                <div x-text="'Tanggal : ' + receiptData.tanggal"></div>
+                <div x-text="'Siswa   : ' + receiptData.siswa_nama"></div>
+                <div x-text="'Kelas   : ' + receiptData.kelas_nama + ' (' + receiptData.siswa_nis + ')'"></div>
+                <div style="border-top:1px dashed #000; margin:6px 0; padding-top:6px;">
+                    <div style="font-weight:bold;" x-text="receiptData.jenis_nama + ' - ' + receiptData.periode_label"></div>
+                    <template x-if="receiptData.diskon_snapshot > 0">
+                        <div x-text="'Potongan Alumni TK: -' + formatRupiah(receiptData.diskon_snapshot)"></div>
+                    </template>
+                    <div style="font-weight:bold; margin-top:4px;" x-text="'DIBAYAR : ' + formatRupiah(receiptData.nominal_bayar)"></div>
+                    <div x-text="'METODE  : ' + receiptData.metode_nama"></div>
+                    <div x-text="'STATUS  : ' + receiptData.status_label"></div>
+                    <template x-if="receiptData.sisa_tagihan > 0">
+                        <div x-text="'SISA    : ' + formatRupiah(receiptData.sisa_tagihan)"></div>
+                    </template>
+                </div>
+                <div style="border-top:1px dashed #000; padding-top:6px; text-align:center;">
+                    <div x-text="'Petugas: ' + receiptData.operator_name"></div>
+                    <div>Terima kasih</div>
+                </div>
+            </div>
+        </template>
+    </div>
+</body>
+</html>

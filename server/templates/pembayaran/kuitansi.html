@@ -37,7 +37,11 @@
 </head>
 <body>
     <div class="no-print">
-        <a href="{{ base_path }}/pembayaran" class="btn btn-back">&larr; Kembali ke Pembayaran</a>
+        {% if public_mode %}
+            <a href="{{ base_path }}/cek-tagihan" class="btn btn-back">&larr; Kembali ke Cek Tagihan</a>
+        {% else %}
+            <a href="{{ base_path }}/pembayaran" class="btn btn-back">&larr; Kembali ke Pembayaran</a>
+        {% endif %}
         <button type="button" onclick="window.print()" class="btn btn-print">Cetak / Simpan PDF</button>
     </div>
 

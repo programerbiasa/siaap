@@ -5,6 +5,7 @@ mod pembayaran;
 mod reports;
 mod state;
 mod updater;
+mod web_client;
 mod web_master;
 
 use axum::extract::DefaultBodyLimit;
@@ -87,6 +88,15 @@ async fn main() -> anyhow::Result<()> {
         .route("/login", get(auth::show_login).post(auth::handle_login))
         .route("/logout", post(auth::handle_logout))
         .route("/dashboard", get(web_master::dashboard))
+        // PWA & Aplikasi Web Client (Loket Kasir TU Offline-First + Portal Wali Murid)
+        .route("/manifest.webmanifest", get(web_client::pwa_manifest))
+        .route("/sw.js", get(web_client::service_worker))
+        .route("/assets/pwa-icon.svg", get(web_client::pwa_icon_svg))
+        .route("/kasir", get(web_client::kasir_page))
+        .route("/api/v1/client/bootstrap", get(web_client::client_bootstrap))
+        .route("/api/v1/client/sync", post(web_client::client_sync))
+        .route("/cek-tagihan", get(web_client::cek_tagihan_page))
+        .route("/cek-tagihan/kuitansi/{uuid}", get(web_client::cek_tagihan_kuitansi))
         // Pembayaran SPP, Potongan Alumni TK, Cicilan & Kuitansi
         .route("/pembayaran", get(pembayaran::index))
         .route("/pembayaran/tagihan", post(pembayaran::create_tagihan))

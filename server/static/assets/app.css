@@ -80,3 +80,23 @@
 @media (min-width:40rem){.sm\:col-span-2{grid-column:span 2 / span 2}}
 @media (min-width:48rem){.md\:flex{display:flex}.md\:hidden{display:none}}
 .max-h-72{max-height:18rem}
+
+/* Web Client PWA (Loket Kasir TU & Portal Wali Murid) utilities */
+.bg-amber-500\/20{background-color:rgba(245,158,11,0.2)}
+.bg-emerald-50\/70{background-color:rgba(236,253,245,0.7)}
+.bg-emerald-50\/80{background-color:rgba(236,253,245,0.8)}
+.border-amber-500\/40{border-color:rgba(245,158,11,0.4)}
+.border-emerald-500\/40{border-color:rgba(16,185,129,0.4)}
+.border-l-4{border-left-width:4px}
+.border-slate-700{border-color:#334155}
+.hover\:bg-emerald-100:hover{background-color:#d1fae5}
+.hover\:bg-slate-700:hover{background-color:#334155}
+.hover\:text-slate-800:hover{color:#1e293b}
+.max-w-4xl{max-width:56rem}
+.max-w-sm{max-width:24rem}
+.mb-5{margin-bottom:1.25rem}
+.mt-5{margin-top:1.25rem}
+.p-2\.5{padding:0.625rem}
+.p-12{padding:3rem}
+.text-amber-300{color:#fcd34d}
+@media (min-width:40rem){.sm\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}}

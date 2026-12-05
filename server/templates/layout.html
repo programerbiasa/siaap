@@ -3,12 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#059669">
     <title>{% block title %}Dashboard{% endblock %} — {{ branding.display_name }}</title>
+    <link rel="manifest" href="{{ base_path }}/manifest.webmanifest">
     {% if branding.logo_url %}
         <link rel="icon" href="{{ branding.logo_url }}">
     {% endif %}
     <link rel="stylesheet" href="{{ base_path }}/assets/app.css">
     <script defer src="{{ base_path }}/assets/app.js"></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('{{ base_path }}/sw.js').catch(function () {});
+        });
+      }
+    </script>
     <style>
         [x-cloak] { display: none !important; }
         .siaap-popup-wrap { position: relative; }
@@ -118,6 +127,10 @@
                             </a>
 
                             {% if is_operator %}
+                                <a href="{{ base_path }}/kasir"
+                                   class="siaap-menu-link {% if active_nav == 'kasir' %}is-active{% endif %}">
+                                    <span>Loket Kasir Web (PWA)</span>
+                                </a>
                                 <a href="{{ base_path }}/pembayaran"
                                    class="siaap-menu-link {% if active_nav == 'pembayaran' %}is-active{% endif %}">
                                     <span>Pembayaran SPP</span>
@@ -135,6 +148,10 @@
                             <a href="{{ base_path }}/laporan/pembayaran"
                                class="siaap-menu-link {% if active_nav == 'laporan' %}is-active{% endif %}">
                                 <span>Laporan Pembayaran</span>
+                            </a>
+                            <a href="{{ base_path }}/cek-tagihan" target="_blank"
+                               class="siaap-menu-link">
+                                <span>Portal Wali Murid &nearr;</span>
                             </a>
                         </div>
 

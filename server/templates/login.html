@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#059669">
     <title>Masuk — {{ branding.display_name }}</title>
+    <link rel="manifest" href="{{ base_path }}/manifest.webmanifest">
     {% if branding.logo_url %}
         <link rel="icon" href="{{ branding.logo_url }}">
     {% endif %}
@@ -50,6 +52,17 @@
                 Masuk ke {{ branding.short_name }}
             </button>
         </form>
+
+        <div class="mt-5 pt-4 border-t border-slate-100 flex flex-col gap-2 text-center text-xs">
+            <a href="{{ base_path }}/cek-tagihan"
+               class="w-full py-2 px-3 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 font-semibold transition">
+                Wali Murid: Cek Tagihan &amp; Kuitansi SPP Siswa &rarr;
+            </a>
+            <a href="{{ base_path }}/kasir"
+               class="text-slate-500 hover:text-slate-800 font-medium">
+                Buka Aplikasi Loket Kasir Web (PWA Offline)
+            </a>
+        </div>
     </div>
 </div>
 </body>
