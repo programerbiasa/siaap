@@ -100,3 +100,12 @@
 .p-12{padding:3rem}
 .text-amber-300{color:#fcd34d}
 @media (min-width:40rem){.sm\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.w-14{width:3.5rem}
+.w-24{width:6rem}
+.w-36{width:9rem}
+.max-w-2xl{max-width:42rem}
+.my-8{margin-top:2rem;margin-bottom:2rem}
+.p-3\.5{padding:0.875rem}
+.bg-slate-50\/70{background-color:rgba(248,250,252,0.7)}
+.space-y-2\.5>:not([hidden])~:not([hidden]){margin-top:0.625rem}
+.space-y-3\.5>:not([hidden])~:not([hidden]){margin-top:0.875rem}

@@ -1,28 +1,117 @@
 {% extends "layout.html" %}
 {% block title %}Data Siswa{% endblock %}
-{% block header %}Data Siswa &amp; Status Alumni TK{% endblock %}
+{% block header %}Master Data Siswa &amp; Tanggungan Pembayaran{% endblock %}
 
 {% block content %}
+<script id="siaap-siswa-init" type="application/json">{{ siswa_init_json | safe }}</script>
 <script>
   window.siaapSiswaPage = function () {
+    var payload = { jenis_list: [], tanggungan_map: {} };
+    try {
+      var el = document.getElementById('siaap-siswa-init');
+      if (el && el.textContent) {
+        payload = JSON.parse(el.textContent);
+      }
+    } catch (e) {
+      console.error('Gagal memuat init siswa:', e);
+    }
+
+    var jenisList = Array.isArray(payload.jenis_list) ? payload.jenis_list : [];
+    var tanggunganMap = payload.tanggungan_map || {};
+
     return {
       openAdd: false,
       openEdit: false,
       openImport: false,
-      editForm: { id: '', nis: '', nisn: '', nama_lengkap: '', kelas_id: '', is_alumni_tk: false, status: 'AKTIF', nama_wali: '', hp_wali: '' },
-      openEditModal(el) {
+      jenisList: jenisList,
+      tanggunganMap: tanggunganMap,
+      addCells: [],
+      editForm: {
+        id: '',
+        nis: '',
+        nama_lengkap: '',
+        kelas_id: '',
+        status: 'AKTIF',
+        nama_wali: '',
+        hp_wali: ''
+      },
+      editCells: [],
+
+      openAddModal: function () {
+        this.addCells = [];
+        if (this.jenisList.length > 0) {
+          this.addCellTo(this.addCells);
+        }
+        this.openAdd = true;
+      },
+
+      openEditModal: function (btn) {
+        var sid = String(btn.dataset.id || '');
+        var kelasVal = String(btn.dataset.kelas || '');
+        if (kelasVal === '0') kelasVal = '';
         this.editForm = {
-          id: el.dataset.id,
-          nis: el.dataset.nis || '',
-          nisn: el.dataset.nisn || '',
-          nama_lengkap: el.dataset.nama || '',
-          kelas_id: el.dataset.kelas || '',
-          is_alumni_tk: el.dataset.alumni === 'true',
-          status: el.dataset.status || 'AKTIF',
-          nama_wali: el.dataset.wali || '',
-          hp_wali: el.dataset.hp || ''
+          id: sid,
+          nis: btn.dataset.nis || '',
+          nama_lengkap: btn.dataset.nama || '',
+          kelas_id: kelasVal,
+          status: btn.dataset.status || 'AKTIF',
+          nama_wali: btn.dataset.wali || '',
+          hp_wali: btn.dataset.hp || ''
         };
+        var rawCells = this.tanggunganMap[sid] || [];
+        this.editCells = rawCells.map(function (c) {
+          return {
+            tagihan_id: Number(c.tagihan_id || 0),
+            jenis_transaksi_id: Number(c.jenis_transaksi_id || 0),
+            nominal: Math.round(Number(c.nominal || 0)),
+            terbayar: Math.round(Number(c.terbayar || 0)),
+            keterangan: c.keterangan || ''
+          };
+        });
         this.openEdit = true;
+      },
+
+      addCellTo: function (list) {
+        var first = this.jenisList.length > 0 ? this.jenisList[0] : null;
+        list.push({
+          tagihan_id: 0,
+          jenis_transaksi_id: first ? Number(first.id) : 0,
+          nominal: first ? Math.round(Number(first.nominal_default || 0)) : 0,
+          terbayar: 0,
+          keterangan: ''
+        });
+      },
+
+      removeCellFrom: function (list, idx) {
+        if (list[idx] && Number(list[idx].terbayar || 0) > 0) {
+          return;
+        }
+        list.splice(idx, 1);
+      },
+
+      onJenisChange: function (cell) {
+        var jid = Number(cell.jenis_transaksi_id || 0);
+        for (var i = 0; i < this.jenisList.length; i++) {
+          if (Number(this.jenisList[i].id) === jid) {
+            var defNom = Math.round(Number(this.jenisList[i].nominal_default || 0));
+            var minNom = Math.round(Number(cell.terbayar || 0));
+            cell.nominal = Math.max(defNom, minNom);
+            break;
+          }
+        }
+      },
+
+      totalNominal: function (list) {
+        var sum = 0;
+        for (var i = 0; i < list.length; i++) {
+          sum += Math.max(0, Number(list[i].nominal || 0));
+        }
+        return sum;
+      },
+
+      formatRp: function (val) {
+        var n = Math.round(Number(val || 0));
+        return 'Rp ' + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
       }
     };
   };
@@ -38,7 +127,6 @@
             </form>
             <div class="text-xs text-slate-500">
                 Total: <strong class="text-slate-800">{{ total_siswa }}</strong> siswa
-                · Alumni TK: <strong class="text-emerald-700">{{ total_alumni }}</strong> siswa
             </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -48,7 +136,7 @@
             <button type="button" @click="openImport = true" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer">
                 Impor Excel
             </button>
-            <button type="button" @click="openAdd = true" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">
+            <button type="button" @click="openAddModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">
                 + Tambah Siswa
             </button>
         </div>
@@ -60,44 +148,47 @@
                 <thead class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
                     <tr>
                         <th class="px-4 py-3">NIS</th>
-                        <th class="px-4 py-3">Nama Siswa</th>
+                        <th class="px-4 py-3">Nama Lengkap</th>
                         <th class="px-4 py-3">Kelas</th>
-                        <th class="px-4 py-3">Alumni TK</th>
-                        <th class="px-4 py-3">Wali Murid / HP</th>
                         <th class="px-4 py-3">Status</th>
+                        <th class="px-4 py-3">Walimurid &amp; No. HP/WA</th>
+                        <th class="px-4 py-3 text-right">Tanggungan Pembayaran</th>
                         <th class="px-4 py-3 text-right">Aksi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                     {% for s in siswa_list %}
                         <tr class="hover:bg-slate-50">
-                            <td class="px-4 py-3 font-mono text-xs text-slate-600">{{ s.nis | default(value="-") }}</td>
+                            <td class="px-4 py-3 font-mono text-xs text-slate-600">
+                                {% if s.nis %}{{ s.nis }}{% else %}-{% endif %}
+                            </td>
                             <td class="px-4 py-3 font-semibold text-slate-900">{{ s.nama_lengkap }}</td>
                             <td class="px-4 py-3 text-slate-700">{{ s.kelas_nama }}</td>
-                            <td class="px-4 py-3">
-                                {% if s.is_alumni_tk %}
-                                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Alumni TK (Potongan)</span>
-                                {% else %}
-                                    <span class="text-xs text-slate-400">Umum</span>
-                                {% endif %}
-                            </td>
-                            <td class="px-4 py-3 text-xs text-slate-600">
-                                <div>{{ s.nama_wali | default(value="-") }}</div>
-                                {% if s.hp_wali %}<div class="text-slate-400">{{ s.hp_wali }}</div>{% endif %}
-                            </td>
                             <td class="px-4 py-3">
                                 <span class="px-2 py-0.5 rounded-full text-xs font-semibold {% if s.status == 'AKTIF' %}bg-emerald-100 text-emerald-800{% elif s.status == 'CALON_PPDB' %}bg-amber-100 text-amber-800{% else %}bg-slate-100 text-slate-600{% endif %}">
                                     {{ s.status }}
                                 </span>
                             </td>
+                            <td class="px-4 py-3 text-xs text-slate-600">
+                                <div class="font-medium text-slate-700">{% if s.nama_wali %}{{ s.nama_wali }}{% else %}-{% endif %}</div>
+                                {% if s.hp_wali %}<div class="text-slate-400">{{ s.hp_wali }}</div>{% endif %}
+                            </td>
+                            <td class="px-4 py-3 text-right">
+                                {% if s.jml_tanggungan > 0 %}
+                                    <div class="font-bold text-slate-800">{{ s.total_tanggungan | rupiah }}</div>
+                                    <div class="text-xs {% if s.sisa_tanggungan > 0 %}text-amber-700{% else %}text-emerald-700{% endif %}">
+                                        {{ s.jml_tanggungan }} item · {% if s.sisa_tanggungan > 0 %}Sisa {{ s.sisa_tanggungan | rupiah }}{% else %}Lunas{% endif %}
+                                    </div>
+                                {% else %}
+                                    <span class="text-xs text-slate-400">Belum diatur</span>
+                                {% endif %}
+                            </td>
                             <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
                                 <button type="button"
                                     data-id="{{ s.id }}"
                                     data-nis="{{ s.nis }}"
-                                    data-nisn="{{ s.nisn }}"
                                     data-nama="{{ s.nama_lengkap }}"
                                     data-kelas="{{ s.kelas_id }}"
-                                    data-alumni="{{ s.is_alumni_tk }}"
                                     data-status="{{ s.status }}"
                                     data-wali="{{ s.nama_wali }}"
                                     data-hp="{{ s.hp_wali }}"
@@ -105,7 +196,7 @@
                                     class="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">
                                     Edit
                                 </button>
-                                <form method="POST" action="{{ base_path }}/master/siswa/{{ s.id }}/archive" class="inline" onsubmit="return confirm('Hapus data siswa ini?')">
+                                <form method="POST" action="{{ base_path }}/master/siswa/{{ s.id }}/archive" class="inline" onsubmit="return confirm('Hapus data siswa {{ s.nama_lengkap }}?')">
                                     <button type="submit" class="text-xs font-semibold text-rose-600 hover:underline cursor-pointer">Hapus</button>
                                 </form>
                             </td>
@@ -122,18 +213,20 @@
         </div>
     </div>
 
-    {# Modal Tambah Siswa #}
-    <div x-show="openAdd" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-        <div @click.away="openAdd = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-6">
-            <h3 class="font-bold text-slate-900 text-base mb-4">Tambah Data Siswa</h3>
-            <form method="POST" action="{{ base_path }}/master/siswa" class="space-y-3 text-sm">
+    {# Modal Tambah Siswa (6 Item Siswa + Tambah Cell Tanggungan Pembayaran) #}
+    <div x-show="openAdd" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
+        <div @click.away="openAdd = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl p-6 my-8">
+            <h3 class="font-bold text-slate-900 text-base mb-4">Tambah Siswa &amp; Tanggungan Pembayaran</h3>
+            <form method="POST" action="{{ base_path }}/master/siswa" class="space-y-4 text-sm">
+                <input type="hidden" name="tanggungan_json" :value="JSON.stringify(addCells)">
+
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">NIS (Opsional)</label>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">NIS</label>
                         <input type="text" name="nis" placeholder="2026001" class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
                     <div class="sm:col-span-2">
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap Siswa *</label>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap *</label>
                         <input type="text" name="nama_lengkap" required placeholder="Nama lengkap siswa" class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
                 </div>
@@ -141,14 +234,14 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">Kelas</label>
-                        <select name="kelas_id" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <select name="kelas_id" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
                             <option value="">-- Pilih Kelas --</option>
                             {% for k in kelas_list %}<option value="{{ k.id }}">{{ k.nama_kelas }}</option>{% endfor %}
                         </select>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">Status</label>
-                        <select name="status" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <select name="status" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
                             <option value="AKTIF" selected>AKTIF</option>
                             <option value="CALON_PPDB">CALON PPDB</option>
                             <option value="LULUS">LULUS</option>
@@ -157,19 +250,85 @@
                     </div>
                 </div>
 
-                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 text-sm text-emerald-900 cursor-pointer">
-                    <input type="checkbox" name="is_alumni_tk" value="1" class="rounded border-emerald-400">
-                    <span><strong>Alumni TK</strong> — otomatis mendapat potongan pada jenis pembayaran yang memiliki diskon Alumni TK</span>
-                </label>
-
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Wali Murid</label>
-                        <input type="text" name="nama_wali" placeholder="Nama orang tua / wali" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Walimurid</label>
+                        <input type="text" name="nama_wali" placeholder="Nama orang tua / walimurid" class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
                     <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">No. HP / WA Wali</label>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">No HP / WA Wali</label>
                         <input type="text" name="hp_wali" placeholder="08xxxxxxxxxx" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    </div>
+                </div>
+
+                {# Bagian Tambah Cell Tanggungan Pembayaran #}
+                <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <div class="text-xs font-bold uppercase tracking-wide text-slate-700">Tanggungan Pembayaran Siswa</div>
+                            <div class="text-xs text-slate-500">Pilih jenis pembayaran. Nominal dapat disesuaikan (misal potongan Alumni TK).</div>
+                        </div>
+                        <button type="button"
+                                @click="addCellTo(addCells)"
+                                :disabled="jenisList.length === 0"
+                                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
+                            + Tambah Cell
+                        </button>
+                    </div>
+
+                    <template x-if="jenisList.length === 0">
+                        <div class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                            Belum ada master Jenis Pembayaran. Silakan buat terlebih dahulu di menu <a href="{{ base_path }}/master/jenis-transaksi" class="font-bold underline">Jenis Pembayaran</a>.
+                        </div>
+                    </template>
+
+                    <template x-if="addCells.length > 0">
+                        <div class="overflow-x-auto bg-white rounded-xl border border-slate-200">
+                            <table class="w-full text-xs text-left">
+                                <thead class="bg-slate-100 text-slate-600 border-b border-slate-200">
+                                    <tr>
+                                        <th class="px-2.5 py-2">Jenis Pembayaran</th>
+                                        <th class="px-2.5 py-2 w-36">Nominal (Rp)</th>
+                                        <th class="px-2.5 py-2">Keterangan (Opsional)</th>
+                                        <th class="px-2.5 py-2 w-16 text-center">Hapus</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    <template x-for="(cell, idx) in addCells" :key="idx">
+                                        <tr>
+                                            <td class="p-2">
+                                                <select x-model.number="cell.jenis_transaksi_id"
+                                                        @change="onJenisChange(cell)"
+                                                        class="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white text-xs">
+                                                    <template x-for="j in jenisList" :key="j.id">
+                                                        <option :value="j.id" x-text="j.nama"></option>
+                                                    </template>
+                                                </select>
+                                            </td>
+                                            <td class="p-2">
+                                                <input type="number" x-model.number="cell.nominal" min="0" step="500"
+                                                       class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-right font-semibold text-xs">
+                                            </td>
+                                            <td class="p-2">
+                                                <input type="text" x-model="cell.keterangan" placeholder="Cth: Potongan Alumni TK"
+                                                       class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs">
+                                            </td>
+                                            <td class="p-2 text-center">
+                                                <button type="button" @click="removeCellFrom(addCells, idx)"
+                                                        class="text-rose-600 hover:underline font-semibold cursor-pointer">
+                                                    Hapus
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+
+                    <div class="flex items-center justify-between text-xs pt-1">
+                        <span class="text-slate-500" x-text="addCells.length + ' cell tanggungan'"></span>
+                        <span class="font-bold text-slate-800">Total Tanggungan: <span class="text-emerald-700" x-text="formatRp(totalNominal(addCells))"></span></span>
                     </div>
                 </div>
 
@@ -181,32 +340,35 @@
         </div>
     </div>
 
-    {# Modal Edit Siswa #}
-    <div x-show="openEdit" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-        <div @click.away="openEdit = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-6">
-            <h3 class="font-bold text-slate-900 text-base mb-4">Edit Data Siswa</h3>
-            <form method="POST" :action="'{{ base_path }}/master/siswa/' + editForm.id + '/update'" class="space-y-3 text-sm">
+    {# Modal Edit Siswa (6 Item Siswa + Tambah/Ubah Cell Tanggungan Pembayaran) #}
+    <div x-show="openEdit" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
+        <div @click.away="openEdit = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl p-6 my-8">
+            <h3 class="font-bold text-slate-900 text-base mb-4">Ubah Data Siswa &amp; Tanggungan Pembayaran</h3>
+            <form method="POST" :action="'{{ base_path }}/master/siswa/' + editForm.id + '/update'" class="space-y-4 text-sm">
+                <input type="hidden" name="tanggungan_json" :value="JSON.stringify(editCells)">
+
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">NIS</label>
                         <input type="text" name="nis" x-model="editForm.nis" class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
                     <div class="sm:col-span-2">
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap Siswa *</label>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap *</label>
                         <input type="text" name="nama_lengkap" x-model="editForm.nama_lengkap" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
                 </div>
+
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">Kelas</label>
-                        <select name="kelas_id" x-model="editForm.kelas_id" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <select name="kelas_id" x-model="editForm.kelas_id" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
                             <option value="">-- Pilih Kelas --</option>
                             {% for k in kelas_list %}<option value="{{ k.id }}">{{ k.nama_kelas }}</option>{% endfor %}
                         </select>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">Status</label>
-                        <select name="status" x-model="editForm.status" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <select name="status" x-model="editForm.status" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
                             <option value="AKTIF">AKTIF</option>
                             <option value="CALON_PPDB">CALON PPDB</option>
                             <option value="LULUS">LULUS</option>
@@ -214,20 +376,95 @@
                         </select>
                     </div>
                 </div>
-                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 text-sm text-emerald-900 cursor-pointer">
-                    <input type="checkbox" name="is_alumni_tk" value="1" x-model="editForm.is_alumni_tk" class="rounded border-emerald-400">
-                    <span><strong>Alumni TK</strong> (otomatis dapat potongan saat penagihan)</span>
-                </label>
+
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Wali Murid</label>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Walimurid</label>
                         <input type="text" name="nama_wali" x-model="editForm.nama_wali" class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
                     <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">No. HP / WA Wali</label>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">No HP / WA Wali</label>
                         <input type="text" name="hp_wali" x-model="editForm.hp_wali" class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
                 </div>
+
+                {# Bagian Cell Tanggungan Pembayaran pada Edit Siswa #}
+                <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <div class="text-xs font-bold uppercase tracking-wide text-slate-700">Tanggungan Pembayaran Siswa</div>
+                            <div class="text-xs text-slate-500">Tambah atau sesuaikan cell tanggungan pembayaran siswa.</div>
+                        </div>
+                        <button type="button"
+                                @click="addCellTo(editCells)"
+                                :disabled="jenisList.length === 0"
+                                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
+                            + Tambah Cell
+                        </button>
+                    </div>
+
+                    <template x-if="editCells.length > 0">
+                        <div class="overflow-x-auto bg-white rounded-xl border border-slate-200">
+                            <table class="w-full text-xs text-left">
+                                <thead class="bg-slate-100 text-slate-600 border-b border-slate-200">
+                                    <tr>
+                                        <th class="px-2.5 py-2">Jenis Pembayaran</th>
+                                        <th class="px-2.5 py-2 w-36">Nominal (Rp)</th>
+                                        <th class="px-2.5 py-2">Keterangan (Opsional)</th>
+                                        <th class="px-2.5 py-2 w-24 text-center">Status / Hapus</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    <template x-for="(cell, idx) in editCells" :key="idx">
+                                        <tr>
+                                            <td class="p-2">
+                                                <select x-model.number="cell.jenis_transaksi_id"
+                                                        @change="onJenisChange(cell)"
+                                                        class="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white text-xs">
+                                                    <template x-for="j in jenisList" :key="j.id">
+                                                        <option :value="j.id" x-text="j.nama"></option>
+                                                    </template>
+                                                </select>
+                                            </td>
+                                            <td class="p-2">
+                                                <input type="number" x-model.number="cell.nominal" :min="cell.terbayar || 0" step="500"
+                                                       class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-right font-semibold text-xs">
+                                            </td>
+                                            <td class="p-2">
+                                                <input type="text" x-model="cell.keterangan" placeholder="Cth: Potongan Alumni TK"
+                                                       class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs">
+                                            </td>
+                                            <td class="p-2 text-center">
+                                                <template x-if="cell.terbayar > 0">
+                                                    <span class="inline-block px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold"
+                                                          x-text="'Masuk ' + formatRp(cell.terbayar)"></span>
+                                                </template>
+                                                <template x-if="!cell.terbayar || cell.terbayar <= 0">
+                                                    <button type="button" @click="removeCellFrom(editCells, idx)"
+                                                            class="text-rose-600 hover:underline font-semibold cursor-pointer">
+                                                        Hapus
+                                                    </button>
+                                                </template>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+
+                    <template x-if="editCells.length === 0">
+                        <div class="text-xs text-slate-500 text-center py-3 bg-white rounded-xl border border-slate-200">
+                            Belum ada cell tanggungan pada siswa ini. Klik <strong>+ Tambah Cell</strong> untuk menambahkan.
+                        </div>
+                    </template>
+
+                    <div class="flex items-center justify-between text-xs pt-1">
+                        <span class="text-slate-500" x-text="editCells.length + ' cell tanggungan'"></span>
+                        <span class="font-bold text-slate-800">Total Tanggungan: <span class="text-emerald-700" x-text="formatRp(totalNominal(editCells))"></span></span>
+                    </div>
+                </div>
+
                 <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
                     <button type="button" @click="openEdit = false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm cursor-pointer">Batal</button>
                     <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Simpan Perubahan</button>
@@ -241,7 +478,7 @@
         <div @click.away="openImport = false" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">
             <h3 class="font-bold text-slate-900 text-base mb-2">Impor Data Siswa dari Excel (.xlsx)</h3>
             <p class="text-xs text-slate-500 mb-4">
-                Urutan kolom baris 1 (header): <strong>NIS | NISN | Nama Lengkap | Nama Wali | HP Wali | Status | Alumni TK (YA/TIDAK)</strong>.
+                Urutan kolom baris 1 (header): <strong>NIS | Nama Lengkap | Kelas | Status | Nama Walimurid | No HP / WA Wali</strong>.
             </p>
             <form method="POST" action="{{ base_path }}/master/siswa/import-xlsx" enctype="multipart/form-data" class="space-y-4">
                 <input type="file" name="file_xlsx" accept=".xlsx" required class="block w-full text-sm text-slate-600 border border-slate-300 rounded-xl p-2">

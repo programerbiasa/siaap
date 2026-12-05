@@ -199,10 +199,11 @@ pub async fn export_siswa_xlsx(State(state): State<AppState>, jar: CookieJar) ->
     }
 
     let rows = sqlx::query(
-        "SELECT COALESCE(nis, '') AS nis, COALESCE(nisn, '') AS nisn, nama_lengkap, \
-                COALESCE(nama_wali, '') AS nama_wali, COALESCE(hp_wali, '') AS hp_wali, status, \
-                CAST(COALESCE(is_alumni_tk, 0) AS SIGNED) AS is_alumni_tk \
-         FROM siswa WHERE deleted_at IS NULL ORDER BY nama_lengkap",
+        "SELECT COALESCE(s.nis, '') AS nis, s.nama_lengkap, COALESCE(k.nama_kelas, '') AS kelas_nama, \
+                s.status, COALESCE(s.nama_wali, '') AS nama_wali, COALESCE(s.hp_wali, '') AS hp_wali \
+         FROM siswa s \
+         LEFT JOIN kelas k ON k.id = s.kelas_id \
+         WHERE s.deleted_at IS NULL ORDER BY s.nama_lengkap",
     )
     .fetch_all(&state.pool)
     .await
@@ -219,7 +220,7 @@ pub async fn export_siswa_xlsx(State(state): State<AppState>, jar: CookieJar) ->
         .set_border(FormatBorder::Thin);
     let fmt_text = Format::new().set_border(FormatBorder::Thin).set_num_format("@");
 
-    let cols = ["NIS", "NISN", "Nama Lengkap", "Nama Wali", "HP Wali", "Status", "Alumni TK"];
+    let cols = ["NIS", "Nama Lengkap", "Kelas", "Status", "Nama Walimurid", "No HP / WA Wali"];
     for (c, h) in cols.iter().enumerate() {
         let _ = ws.write_string_with_format(0, c as u16, *h, &fmt_header);
     }
@@ -227,14 +228,12 @@ pub async fn export_siswa_xlsx(State(state): State<AppState>, jar: CookieJar) ->
 
     for (idx, r) in rows.iter().enumerate() {
         let row_num = (idx + 1) as u32;
-        let is_alumni = r.try_get::<i64, _>("is_alumni_tk").unwrap_or(0) != 0;
         let _ = ws.write_string_with_format(row_num, 0, &r.try_get::<String, _>("nis").unwrap_or_default(), &fmt_text);
-        let _ = ws.write_string_with_format(row_num, 1, &r.try_get::<String, _>("nisn").unwrap_or_default(), &fmt_text);
-        let _ = ws.write_string_with_format(row_num, 2, &r.try_get::<String, _>("nama_lengkap").unwrap_or_default(), &fmt_text);
-        let _ = ws.write_string_with_format(row_num, 3, &r.try_get::<String, _>("nama_wali").unwrap_or_default(), &fmt_text);
-        let _ = ws.write_string_with_format(row_num, 4, &r.try_get::<String, _>("hp_wali").unwrap_or_default(), &fmt_text);
-        let _ = ws.write_string_with_format(row_num, 5, &r.try_get::<String, _>("status").unwrap_or_default(), &fmt_text);
-        let _ = ws.write_string_with_format(row_num, 6, if is_alumni { "YA" } else { "TIDAK" }, &fmt_text);
+        let _ = ws.write_string_with_format(row_num, 1, &r.try_get::<String, _>("nama_lengkap").unwrap_or_default(), &fmt_text);
+        let _ = ws.write_string_with_format(row_num, 2, &r.try_get::<String, _>("kelas_nama").unwrap_or_default(), &fmt_text);
+        let _ = ws.write_string_with_format(row_num, 3, &r.try_get::<String, _>("status").unwrap_or_default(), &fmt_text);
+        let _ = ws.write_string_with_format(row_num, 4, &r.try_get::<String, _>("nama_wali").unwrap_or_default(), &fmt_text);
+        let _ = ws.write_string_with_format(row_num, 5, &r.try_get::<String, _>("hp_wali").unwrap_or_default(), &fmt_text);
     }
 
     ws.autofit();

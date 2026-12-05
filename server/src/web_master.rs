@@ -577,7 +577,7 @@ pub async fn rekening_archive(
 }
 
 // =========================================================================
-// MASTER JENIS PEMBAYARAN (SIMPEL: TARIF, POTONGAN ALUMNI TK, BISA DICICIL)
+// MASTER JENIS PEMBAYARAN (SUPER SIMPEL: NAMA PEMBAYARAN & NOMINAL)
 // =========================================================================
 
 #[derive(Serialize)]
@@ -585,13 +585,7 @@ struct JenisRow {
     id: u32,
     kode: String,
     nama: String,
-    arah: String,
-    sifat_penagihan: String,
     nominal_default: f64,
-    potongan_alumni_tk: f64,
-    tarif_alumni_tk: f64,
-    bisa_dicicil: bool,
-    max_termin_angsuran: u8,
 }
 
 fn auto_kode_from_nama(nama: &str) -> String {
@@ -605,12 +599,13 @@ fn auto_kode_from_nama(nama: &str) -> String {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("-");
-    let base = if trimmed.is_empty() {
-        format!("JNS-{}", Local::now().format("%H%M%S"))
+    let suffix = &Uuid::new_v4().to_string()[..4].to_uppercase();
+    let prefix: String = if trimmed.is_empty() {
+        "JNS".to_string()
     } else {
-        trimmed
+        trimmed.chars().take(24).collect()
     };
-    base.chars().take(32).collect()
+    format!("{}-{}", prefix, suffix)
 }
 
 pub async fn jenis_index(State(state): State<AppState>, jar: CookieJar) -> Response {
@@ -622,11 +617,8 @@ pub async fn jenis_index(State(state): State<AppState>, jar: CookieJar) -> Respo
     let mut ctx = base_context(&state, Some(&user), "jenis", flash).await;
 
     let rows = sqlx::query(
-        "SELECT id, kode, nama, arah, sifat_penagihan, \
-                CAST(nominal_default AS DOUBLE) AS nominal_default, \
-                CAST(COALESCE(potongan_alumni_tk, 0) AS DOUBLE) AS potongan_alumni_tk, \
-                max_termin_angsuran \
-         FROM jenis_transaksi WHERE deleted_at IS NULL ORDER BY urutan ASC, nama ASC",
+        "SELECT id, kode, nama, CAST(nominal_default AS DOUBLE) AS nominal_default \
+         FROM jenis_transaksi WHERE deleted_at IS NULL ORDER BY urutan ASC, id ASC",
     )
     .fetch_all(&state.pool)
     .await
@@ -634,22 +626,11 @@ pub async fn jenis_index(State(state): State<AppState>, jar: CookieJar) -> Respo
 
     let items: Vec<JenisRow> = rows
         .into_iter()
-        .map(|r| {
-            let nominal: f64 = r.try_get("nominal_default").unwrap_or(0.0);
-            let pot: f64 = r.try_get("potongan_alumni_tk").unwrap_or(0.0);
-            let max_termin: u8 = r.try_get("max_termin_angsuran").unwrap_or(1);
-            JenisRow {
-                id: r.try_get("id").unwrap_or(0),
-                kode: r.try_get("kode").unwrap_or_default(),
-                nama: r.try_get("nama").unwrap_or_default(),
-                arah: r.try_get("arah").unwrap_or_default(),
-                sifat_penagihan: r.try_get("sifat_penagihan").unwrap_or_default(),
-                nominal_default: nominal,
-                potongan_alumni_tk: pot,
-                tarif_alumni_tk: (nominal - pot).max(0.0),
-                bisa_dicicil: max_termin > 1,
-                max_termin_angsuran: max_termin,
-            }
+        .map(|r| JenisRow {
+            id: r.try_get("id").unwrap_or(0),
+            kode: r.try_get("kode").unwrap_or_default(),
+            nama: r.try_get("nama").unwrap_or_default(),
+            nominal_default: r.try_get("nominal_default").unwrap_or(0.0),
         })
         .collect();
 
@@ -659,12 +640,8 @@ pub async fn jenis_index(State(state): State<AppState>, jar: CookieJar) -> Respo
 
 #[derive(Deserialize)]
 pub struct JenisForm {
-    pub kode: Option<String>,
     pub nama: String,
-    pub sifat_penagihan: String,
     pub nominal_default: f64,
-    pub potongan_alumni_tk: Option<f64>,
-    pub bisa_dicicil: Option<String>,
 }
 
 pub async fn jenis_store(
@@ -678,38 +655,22 @@ pub async fn jenis_store(
     };
     let nama = form.nama.trim();
     if nama.is_empty() {
-        let jar = set_flash(jar, "error", "Nama jenis pembayaran wajib diisi.");
+        let jar = set_flash(jar, "error", "Nama pembayaran wajib diisi.");
         return (jar, Redirect::to(&state.url_path("/master/jenis-transaksi"))).into_response();
     }
 
-    let kode_raw = form.kode.as_deref().unwrap_or("").trim();
-    let kode = if kode_raw.is_empty() {
-        auto_kode_from_nama(nama)
-    } else {
-        kode_raw.to_uppercase()
-    };
+    let kode = auto_kode_from_nama(nama);
     let nominal = form.nominal_default.max(0.0);
-    let pot = form.potongan_alumni_tk.unwrap_or(0.0).clamp(0.0, nominal);
-    let max_termin: u8 = if form.bisa_dicicil.is_some() { 12 } else { 1 };
-    let sifat = match form.sifat_penagihan.as_str() {
-        "BULANAN" | "SEKALI" | "TAHUNAN" | "ANGSURAN" | "INSIDENTAL" => form.sifat_penagihan.as_str(),
-        _ => "SEKALI",
-    };
-    let trigger = if sifat == "BULANAN" { "AWAL_BULAN" } else { "MANUAL" };
     let uuid = Uuid::new_v4().to_string();
 
     let res = sqlx::query(
         "INSERT INTO jenis_transaksi (uuid, kode, nama, arah, sifat_penagihan, trigger_otomatis, nominal_default, potongan_alumni_tk, max_termin_angsuran, is_active) \
-         VALUES (?, ?, ?, 'PEMASUKAN_SISWA', ?, ?, ?, ?, ?, 1)",
+         VALUES (?, ?, ?, 'PEMASUKAN_SISWA', 'SEKALI', 'MANUAL', ?, 0, 99, 1)",
     )
     .bind(&uuid)
     .bind(&kode)
     .bind(nama)
-    .bind(sifat)
-    .bind(trigger)
     .bind(nominal)
-    .bind(pot)
-    .bind(max_termin)
     .execute(&state.pool)
     .await;
 
@@ -720,7 +681,7 @@ pub async fn jenis_store(
             (jar, Redirect::to(&state.url_path("/master/jenis-transaksi"))).into_response()
         }
         Err(_) => {
-            let jar = set_flash(jar, "error", "Gagal menambah jenis pembayaran (kode mungkin sudah dipakai).");
+            let jar = set_flash(jar, "error", "Gagal menambah jenis pembayaran.");
             (jar, Redirect::to(&state.url_path("/master/jenis-transaksi"))).into_response()
         }
     }
@@ -738,26 +699,17 @@ pub async fn jenis_update(
     };
     let nama = form.nama.trim();
     if nama.is_empty() {
-        let jar = set_flash(jar, "error", "Nama jenis pembayaran wajib diisi.");
+        let jar = set_flash(jar, "error", "Nama pembayaran wajib diisi.");
         return (jar, Redirect::to(&state.url_path("/master/jenis-transaksi"))).into_response();
     }
     let nominal = form.nominal_default.max(0.0);
-    let pot = form.potongan_alumni_tk.unwrap_or(0.0).clamp(0.0, nominal);
-    let max_termin: u8 = if form.bisa_dicicil.is_some() { 12 } else { 1 };
-    let sifat = match form.sifat_penagihan.as_str() {
-        "BULANAN" | "SEKALI" | "TAHUNAN" | "ANGSURAN" | "INSIDENTAL" => form.sifat_penagihan.as_str(),
-        _ => "SEKALI",
-    };
 
     let res = sqlx::query(
-        "UPDATE jenis_transaksi SET nama = ?, sifat_penagihan = ?, nominal_default = ?, potongan_alumni_tk = ?, max_termin_angsuran = ? \
+        "UPDATE jenis_transaksi SET nama = ?, nominal_default = ?, max_termin_angsuran = 99 \
          WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(nama)
-    .bind(sifat)
     .bind(nominal)
-    .bind(pot)
-    .bind(max_termin)
     .bind(id)
     .execute(&state.pool)
     .await;
@@ -780,7 +732,9 @@ pub async fn jenis_archive(
     if let Err(resp) = require_operator(&state, &jar).await {
         return resp;
     }
-    let _ = sqlx::query("UPDATE jenis_transaksi SET is_active = 0, deleted_at = NOW() WHERE id = ?")
+    let suffix = format!("-DEL-{}", id);
+    let _ = sqlx::query("UPDATE jenis_transaksi SET kode = LEFT(CONCAT(kode, ?), 40), is_active = 0, deleted_at = NOW() WHERE id = ?")
+        .bind(&suffix)
         .bind(id)
         .execute(&state.pool)
         .await;
@@ -1332,21 +1286,45 @@ pub async fn asal_delete(State(state): State<AppState>, jar: CookieJar, Path(id)
 }
 
 // =========================================================================
-// MASTER DATA SISWA (+ STATUS ALUMNI TK & IMPOR EXCEL .XLSX)
+// MASTER DATA SISWA (6 FIELD INTI + CELL TANGGUNGAN BERDASARKAN JENIS PEMBAYARAN)
 // =========================================================================
+
+#[derive(Serialize, Clone)]
+struct SiswaTanggunganCell {
+    tagihan_id: u64,
+    jenis_transaksi_id: u32,
+    jenis_nama: String,
+    nominal: f64,
+    terbayar: f64,
+    sisa: f64,
+    keterangan: String,
+}
+
+#[derive(Deserialize)]
+struct TanggunganCellInput {
+    #[serde(default)]
+    tagihan_id: u64,
+    #[serde(default)]
+    jenis_transaksi_id: u32,
+    #[serde(default)]
+    nominal: f64,
+    #[serde(default)]
+    keterangan: String,
+}
 
 #[derive(Serialize)]
 struct SiswaRow {
     id: u32,
     nis: String,
-    nisn: String,
     nama_lengkap: String,
     kelas_id: u32,
     kelas_nama: String,
-    is_alumni_tk: bool,
     status: String,
     nama_wali: String,
     hp_wali: String,
+    jml_tanggungan: usize,
+    total_tanggungan: f64,
+    sisa_tanggungan: f64,
 }
 
 #[derive(Deserialize)]
@@ -1369,18 +1347,43 @@ pub async fn siswa_index(
     let keyword = filter.q.as_deref().unwrap_or("").trim().to_string();
     let like_kw = format!("%{}%", keyword);
 
+    // Muat seluruh tanggungan aktif per siswa
+    let tag_rows = sqlx::query(
+        "SELECT id, siswa_id, jenis_transaksi_id, nama_item_snapshot, \
+                CAST(nominal_netto AS DOUBLE) AS nominal, \
+                CAST(total_terbayar AS DOUBLE) AS terbayar, \
+                CAST(sisa_tagihan AS DOUBLE) AS sisa, \
+                COALESCE(catatan, COALESCE(keterangan_diskon, '')) AS ket \
+         FROM tagihan_siswa WHERE status <> 'VOID' ORDER BY id ASC",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+
+    let mut tanggungan_map: std::collections::HashMap<u32, Vec<SiswaTanggunganCell>> = std::collections::HashMap::new();
+    for tr in tag_rows {
+        let sid: u32 = tr.try_get("siswa_id").unwrap_or(0);
+        tanggungan_map.entry(sid).or_default().push(SiswaTanggunganCell {
+            tagihan_id: tr.try_get("id").unwrap_or(0),
+            jenis_transaksi_id: tr.try_get("jenis_transaksi_id").unwrap_or(0),
+            jenis_nama: tr.try_get("nama_item_snapshot").unwrap_or_default(),
+            nominal: tr.try_get("nominal").unwrap_or(0.0),
+            terbayar: tr.try_get("terbayar").unwrap_or(0.0),
+            sisa: tr.try_get("sisa").unwrap_or(0.0),
+            keterangan: tr.try_get("ket").unwrap_or_default(),
+        });
+    }
+
     let rows = sqlx::query(
-        "SELECT s.id, COALESCE(s.nis, '') AS nis, COALESCE(s.nisn, '') AS nisn, s.nama_lengkap, \
+        "SELECT s.id, COALESCE(s.nis, '') AS nis, s.nama_lengkap, \
                 CAST(COALESCE(s.kelas_id, 0) AS SIGNED) AS kelas_id, COALESCE(k.nama_kelas, '-') AS kelas_nama, \
-                CAST(COALESCE(s.is_alumni_tk, 0) AS SIGNED) AS is_alumni_tk, \
                 s.status, COALESCE(s.nama_wali, '') AS nama_wali, COALESCE(s.hp_wali, '') AS hp_wali \
          FROM siswa s \
          LEFT JOIN kelas k ON k.id = s.kelas_id \
-         WHERE s.deleted_at IS NULL AND (? = '' OR s.nama_lengkap LIKE ? OR s.nis LIKE ? OR s.nisn LIKE ?) \
+         WHERE s.deleted_at IS NULL AND (? = '' OR s.nama_lengkap LIKE ? OR s.nis LIKE ?) \
          ORDER BY s.nama_lengkap LIMIT 300",
     )
     .bind(&keyword)
-    .bind(&like_kw)
     .bind(&like_kw)
     .bind(&like_kw)
     .fetch_all(&state.pool)
@@ -1389,17 +1392,25 @@ pub async fn siswa_index(
 
     let siswa_list: Vec<SiswaRow> = rows
         .into_iter()
-        .map(|r| SiswaRow {
-            id: r.try_get("id").unwrap_or(0),
-            nis: r.try_get("nis").unwrap_or_default(),
-            nisn: r.try_get("nisn").unwrap_or_default(),
-            nama_lengkap: r.try_get("nama_lengkap").unwrap_or_default(),
-            kelas_id: r.try_get::<i64, _>("kelas_id").unwrap_or(0) as u32,
-            kelas_nama: r.try_get("kelas_nama").unwrap_or_default(),
-            is_alumni_tk: r.try_get::<i64, _>("is_alumni_tk").unwrap_or(0) != 0,
-            status: r.try_get("status").unwrap_or_default(),
-            nama_wali: r.try_get("nama_wali").unwrap_or_default(),
-            hp_wali: r.try_get("hp_wali").unwrap_or_default(),
+        .map(|r| {
+            let sid: u32 = r.try_get("id").unwrap_or(0);
+            let cells = tanggungan_map.get(&sid);
+            let jml = cells.map(|c| c.len()).unwrap_or(0);
+            let tot: f64 = cells.map(|c| c.iter().map(|x| x.nominal).sum()).unwrap_or(0.0);
+            let sisa: f64 = cells.map(|c| c.iter().map(|x| x.sisa).sum()).unwrap_or(0.0);
+            SiswaRow {
+                id: sid,
+                nis: r.try_get("nis").unwrap_or_default(),
+                nama_lengkap: r.try_get("nama_lengkap").unwrap_or_default(),
+                kelas_id: r.try_get::<i64, _>("kelas_id").unwrap_or(0) as u32,
+                kelas_nama: r.try_get("kelas_nama").unwrap_or_default(),
+                status: r.try_get("status").unwrap_or_default(),
+                nama_wali: r.try_get("nama_wali").unwrap_or_default(),
+                hp_wali: r.try_get("hp_wali").unwrap_or_default(),
+                jml_tanggungan: jml,
+                total_tanggungan: tot,
+                sisa_tanggungan: sisa,
+            }
         })
         .collect();
 
@@ -1417,14 +1428,31 @@ pub async fn siswa_index(
     })
     .collect();
 
+    let jenis_opts: Vec<JenisRow> = sqlx::query(
+        "SELECT id, kode, nama, CAST(nominal_default AS DOUBLE) AS nominal_default \
+         FROM jenis_transaksi WHERE deleted_at IS NULL AND is_active = 1 ORDER BY urutan ASC, nama ASC",
+    )
+    .fetch_all(&state.pool).await.unwrap_or_default()
+    .into_iter()
+    .map(|r| JenisRow {
+        id: r.try_get("id").unwrap_or(0),
+        kode: r.try_get("kode").unwrap_or_default(),
+        nama: r.try_get("nama").unwrap_or_default(),
+        nominal_default: r.try_get("nominal_default").unwrap_or(0.0),
+    })
+    .collect();
+
     let total_siswa = siswa_list.len();
-    let total_alumni = siswa_list.iter().filter(|s| s.is_alumni_tk).count();
+    let init_payload = serde_json::json!({
+        "jenis_list": jenis_opts,
+        "tanggungan_map": tanggungan_map,
+    });
 
     ctx.insert("siswa_list", &siswa_list);
     ctx.insert("kelas_list", &kelas_list);
     ctx.insert("total_siswa", &total_siswa);
-    ctx.insert("total_alumni", &total_alumni);
     ctx.insert("search_q", &keyword);
+    ctx.insert("siswa_init_json", &init_payload.to_string());
 
     (jar, render_html(&state, "master/siswa.html", &ctx)).into_response()
 }
@@ -1432,13 +1460,183 @@ pub async fn siswa_index(
 #[derive(Deserialize)]
 pub struct SiswaForm {
     pub nis: Option<String>,
-    pub nisn: Option<String>,
     pub nama_lengkap: String,
     pub kelas_id: Option<String>,
-    pub is_alumni_tk: Option<String>,
     pub status: Option<String>,
     pub nama_wali: Option<String>,
     pub hp_wali: Option<String>,
+    pub tanggungan_json: Option<String>,
+}
+
+async fn sync_siswa_tanggungan(
+    pool: &sqlx::MySqlPool,
+    siswa_id: u32,
+    actor: &AuthUser,
+    raw_json: Option<&str>,
+) {
+    let Some(json_str) = raw_json.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let Ok(cells) = serde_json::from_str::<Vec<TanggunganCellInput>>(json_str) else {
+        return;
+    };
+
+    let ta_id: u32 = sqlx::query_scalar::<_, u32>(
+        "SELECT id FROM tahun_ajaran WHERE deleted_at IS NULL ORDER BY is_active DESC, id DESC LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(1);
+
+    let j_rows = sqlx::query(
+        "SELECT id, nama, CAST(nominal_default AS DOUBLE) AS nom FROM jenis_transaksi WHERE deleted_at IS NULL",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    let mut jenis_map: std::collections::HashMap<u32, (String, f64)> = std::collections::HashMap::new();
+    for r in j_rows {
+        let jid: u32 = r.try_get("id").unwrap_or(0);
+        let jnama: String = r.try_get("nama").unwrap_or_default();
+        let jnom: f64 = r.try_get("nom").unwrap_or(0.0);
+        jenis_map.insert(jid, (jnama, jnom));
+    }
+
+    let keep_ids: std::collections::HashSet<u64> = cells
+        .iter()
+        .filter_map(|c| if c.tagihan_id > 0 && c.jenis_transaksi_id > 0 { Some(c.tagihan_id) } else { None })
+        .collect();
+
+    // Hapus (VOID) tanggungan lama yang dihapus dari cell (hanya jika belum ada pembayaran/cicilan)
+    let existing_rows = sqlx::query(
+        "SELECT id, CAST(total_terbayar AS DOUBLE) AS terbayar FROM tagihan_siswa WHERE siswa_id = ? AND status <> 'VOID'",
+    )
+    .bind(siswa_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    for er in existing_rows {
+        let tid: u64 = er.try_get("id").unwrap_or(0);
+        let terbayar: f64 = er.try_get("terbayar").unwrap_or(0.0);
+        if !keep_ids.contains(&tid) && terbayar <= 0.0 {
+            let _ = sqlx::query("UPDATE tagihan_siswa SET status = 'VOID' WHERE id = ? AND siswa_id = ? AND total_terbayar = 0")
+                .bind(tid)
+                .bind(siswa_id)
+                .execute(pool)
+                .await;
+        }
+    }
+
+    let hari_ini = Local::now().format("%Y-%m-%d").to_string();
+    let thn_ini = Local::now().format("%Y").to_string().parse::<u16>().unwrap_or(2026);
+
+    for cell in cells {
+        if cell.jenis_transaksi_id == 0 {
+            continue;
+        }
+        let Some((j_nama, j_default)) = jenis_map.get(&cell.jenis_transaksi_id).cloned() else {
+            continue;
+        };
+        let ket_trimmed = cell.keterangan.trim();
+        let ket_opt = if ket_trimmed.is_empty() { None } else { Some(ket_trimmed) };
+
+        if cell.tagihan_id > 0 {
+            let cur_row = sqlx::query(
+                "SELECT CAST(total_terbayar AS DOUBLE) AS terbayar FROM tagihan_siswa WHERE id = ? AND siswa_id = ? LIMIT 1",
+            )
+            .bind(cell.tagihan_id)
+            .bind(siswa_id)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
+
+            if let Some(cr) = cur_row {
+                let terbayar: f64 = cr.try_get("terbayar").unwrap_or(0.0);
+                let netto = cell.nominal.round().max(terbayar).max(0.0);
+                let (nom_awal, diskon, ket_diskon) = if netto + 0.01 < j_default {
+                    (
+                        j_default,
+                        j_default - netto,
+                        Some(if ket_trimmed.is_empty() { "Potongan / Penyesuaian" } else { ket_trimmed }),
+                    )
+                } else {
+                    (netto, 0.0, None)
+                };
+                let sisa = (netto - terbayar).max(0.0);
+                let st = if sisa <= 0.01 {
+                    "PAID"
+                } else if terbayar > 0.0 {
+                    "PARTIAL"
+                } else {
+                    "UNPAID"
+                };
+
+                let _ = sqlx::query(
+                    "UPDATE tagihan_siswa \
+                     SET jenis_transaksi_id = ?, nama_item_snapshot = ?, nominal_awal = ?, diskon_snapshot = ?, keterangan_diskon = ?, \
+                         nominal_netto = ?, sisa_tagihan = ?, status = ?, catatan = ? \
+                     WHERE id = ? AND siswa_id = ?",
+                )
+                .bind(cell.jenis_transaksi_id)
+                .bind(&j_nama)
+                .bind(nom_awal)
+                .bind(diskon)
+                .bind(ket_diskon)
+                .bind(netto)
+                .bind(if st == "PAID" { 0.0 } else { sisa })
+                .bind(st)
+                .bind(ket_opt)
+                .bind(cell.tagihan_id)
+                .bind(siswa_id)
+                .execute(pool)
+                .await;
+            }
+        } else {
+            let netto = cell.nominal.round().max(0.0);
+            let (nom_awal, diskon, ket_diskon) = if netto + 0.01 < j_default {
+                (
+                    j_default,
+                    j_default - netto,
+                    Some(if ket_trimmed.is_empty() { "Potongan / Penyesuaian" } else { ket_trimmed }),
+                )
+            } else {
+                (netto, 0.0, None)
+            };
+            let st = if netto <= 0.01 { "PAID" } else { "UNPAID" };
+            let no_tagihan = format!("TGH-{}-{}", Local::now().format("%Y%m"), &Uuid::new_v4().to_string()[..6].to_uppercase());
+
+            let _ = sqlx::query(
+                "INSERT INTO tagihan_siswa \
+                 (uuid, nomor_tagihan, siswa_id, tahun_ajaran_id, jenis_transaksi_id, nama_item_snapshot, periode_tahun, \
+                  nominal_awal, diskon_snapshot, keterangan_diskon, nominal_netto, total_terbayar, sisa_tagihan, tanggal_terbit, status, operator_user_id, operator_name, catatan) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&no_tagihan)
+            .bind(siswa_id)
+            .bind(ta_id)
+            .bind(cell.jenis_transaksi_id)
+            .bind(&j_nama)
+            .bind(thn_ini)
+            .bind(nom_awal)
+            .bind(diskon)
+            .bind(ket_diskon)
+            .bind(netto)
+            .bind(netto)
+            .bind(&hari_ini)
+            .bind(st)
+            .bind(actor.id)
+            .bind(&actor.nama_lengkap)
+            .bind(ket_opt)
+            .execute(pool)
+            .await;
+        }
+    }
 }
 
 pub async fn siswa_store(State(state): State<AppState>, jar: CookieJar, Form(form): Form<SiswaForm>) -> Response {
@@ -1448,24 +1646,21 @@ pub async fn siswa_store(State(state): State<AppState>, jar: CookieJar, Form(for
     };
     let nama = form.nama_lengkap.trim();
     if nama.is_empty() {
-        let jar = set_flash(jar, "error", "Nama siswa wajib diisi.");
+        let jar = set_flash(jar, "error", "Nama lengkap siswa wajib diisi.");
         return (jar, Redirect::to(&state.url_path("/master/siswa"))).into_response();
     }
     let kelas_id: Option<u32> = form.kelas_id.as_deref().and_then(|s| s.trim().parse().ok()).filter(|&id| id > 0);
-    let is_alumni: i8 = if form.is_alumni_tk.is_some() { 1 } else { 0 };
     let status = form.status.as_deref().unwrap_or("AKTIF");
     let uuid = Uuid::new_v4().to_string();
 
     let res = sqlx::query(
-        "INSERT INTO siswa (uuid, nis, nisn, nama_lengkap, kelas_id, is_alumni_tk, status, nama_wali, hp_wali) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO siswa (uuid, nis, nama_lengkap, kelas_id, status, nama_wali, hp_wali) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&uuid)
     .bind(form.nis.as_deref().map(str::trim).filter(|s| !s.is_empty()))
-    .bind(form.nisn.as_deref().map(str::trim).filter(|s| !s.is_empty()))
     .bind(nama)
     .bind(kelas_id)
-    .bind(is_alumni)
     .bind(status)
     .bind(form.nama_wali.as_deref().map(str::trim).filter(|s| !s.is_empty()))
     .bind(form.hp_wali.as_deref().map(str::trim).filter(|s| !s.is_empty()))
@@ -1473,10 +1668,11 @@ pub async fn siswa_store(State(state): State<AppState>, jar: CookieJar, Form(for
     .await;
 
     match res {
-        Ok(_) => {
+        Ok(ins) => {
+            let new_siswa_id = ins.last_insert_id() as u32;
+            sync_siswa_tanggungan(&state.pool, new_siswa_id, &actor, form.tanggungan_json.as_deref()).await;
             record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "CREATE_SISWA", "siswa", Some(&uuid), nama, None).await;
-            let note = if is_alumni == 1 { " (Alumni TK — otomatis dapat potongan)" } else { "" };
-            let jar = set_flash(jar, "success", &format!("Siswa {}{} berhasil ditambahkan.", nama, note));
+            let jar = set_flash(jar, "success", &format!("Siswa {} beserta tanggungan pembayarannya berhasil disimpan.", nama));
             (jar, Redirect::to(&state.url_path("/master/siswa"))).into_response()
         }
         Err(_) => {
@@ -1498,22 +1694,19 @@ pub async fn siswa_update(
     };
     let nama = form.nama_lengkap.trim();
     if nama.is_empty() {
-        let jar = set_flash(jar, "error", "Nama siswa wajib diisi.");
+        let jar = set_flash(jar, "error", "Nama lengkap siswa wajib diisi.");
         return (jar, Redirect::to(&state.url_path("/master/siswa"))).into_response();
     }
     let kelas_id: Option<u32> = form.kelas_id.as_deref().and_then(|s| s.trim().parse().ok()).filter(|&k| k > 0);
-    let is_alumni: i8 = if form.is_alumni_tk.is_some() { 1 } else { 0 };
     let status = form.status.as_deref().unwrap_or("AKTIF");
 
     let res = sqlx::query(
-        "UPDATE siswa SET nis = ?, nisn = ?, nama_lengkap = ?, kelas_id = ?, is_alumni_tk = ?, status = ?, nama_wali = ?, hp_wali = ? \
+        "UPDATE siswa SET nis = ?, nama_lengkap = ?, kelas_id = ?, status = ?, nama_wali = ?, hp_wali = ? \
          WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(form.nis.as_deref().map(str::trim).filter(|s| !s.is_empty()))
-    .bind(form.nisn.as_deref().map(str::trim).filter(|s| !s.is_empty()))
     .bind(nama)
     .bind(kelas_id)
-    .bind(is_alumni)
     .bind(status)
     .bind(form.nama_wali.as_deref().map(str::trim).filter(|s| !s.is_empty()))
     .bind(form.hp_wali.as_deref().map(str::trim).filter(|s| !s.is_empty()))
@@ -1523,8 +1716,9 @@ pub async fn siswa_update(
 
     let jar = match res {
         Ok(_) => {
+            sync_siswa_tanggungan(&state.pool, id, &actor, form.tanggungan_json.as_deref()).await;
             record_audit(&state.pool, Some(actor.id), &actor.nama_lengkap, "WEB", None, "UPDATE_SISWA", "siswa", None, nama, None).await;
-            set_flash(jar, "success", &format!("Data siswa {} berhasil diperbarui.", nama))
+            set_flash(jar, "success", &format!("Data siswa {} & tanggungannya berhasil diperbarui.", nama))
         }
         Err(_) => set_flash(jar, "error", "Gagal memperbarui siswa (NIS mungkin bentrok)."),
     };
@@ -1535,7 +1729,9 @@ pub async fn siswa_archive(State(state): State<AppState>, jar: CookieJar, Path(i
     if let Err(resp) = require_operator(&state, &jar).await {
         return resp;
     }
-    let _ = sqlx::query("UPDATE siswa SET deleted_at = NOW() WHERE id = ?")
+    let suffix = format!("-DEL-{}", id);
+    let _ = sqlx::query("UPDATE siswa SET nis = CASE WHEN nis IS NULL THEN NULL ELSE LEFT(CONCAT(nis, ?), 30) END, deleted_at = NOW() WHERE id = ?")
+        .bind(&suffix)
         .bind(id)
         .execute(&state.pool)
         .await;
@@ -1600,44 +1796,57 @@ pub async fn siswa_import_xlsx(
         return (jar, Redirect::to(&state.url_path("/master/siswa"))).into_response();
     };
 
+    // Muat kamus kelas untuk pencocokan nama/kode kelas saat impor Excel
+    let kelas_rows = sqlx::query("SELECT id, kode, nama_kelas FROM kelas WHERE deleted_at IS NULL")
+        .fetch_all(&state.pool)
+        .await
+        .unwrap_or_default();
+    let mut kelas_lookup: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    for kr in kelas_rows {
+        let kid: u32 = kr.try_get("id").unwrap_or(0);
+        let kkode: String = kr.try_get("kode").unwrap_or_default();
+        let knama: String = kr.try_get("nama_kelas").unwrap_or_default();
+        if !kkode.is_empty() {
+            kelas_lookup.insert(kkode.trim().to_uppercase(), kid);
+        }
+        if !knama.is_empty() {
+            kelas_lookup.insert(knama.trim().to_uppercase(), kid);
+        }
+    }
+
     let mut imported = 0u32;
-    // Baris 1 = header: NIS | NISN | Nama Lengkap | Nama Wali | HP Wali | Status
+    // Baris 1 = header: NIS | Nama Lengkap | Kelas | Status | Nama Walimurid | No HP / WA Wali
     for (idx, row) in range.rows().enumerate() {
         if idx == 0 {
             continue;
         }
         let nis = cell_to_string(row.first());
-        let nisn = cell_to_string(row.get(1));
-        let nama = cell_to_string(row.get(2));
-        let wali = cell_to_string(row.get(3));
-        let hp = cell_to_string(row.get(4));
-        let status_raw = cell_to_string(row.get(5)).to_uppercase();
-        let status = match status_raw.as_str() {
-            "CALON_PPDB" | "AKTIF" | "LULUS" | "PINDAH" | "BATAL" => status_raw,
-            _ => "AKTIF".to_string(),
-        };
-
-        let alumni_raw = cell_to_string(row.get(6)).to_uppercase();
-        let is_alumni_tk: i8 = if matches!(alumni_raw.as_str(), "YA" | "Y" | "YES" | "1" | "TRUE" | "ALUMNI") {
-            1
-        } else {
-            0
-        };
+        let nama = cell_to_string(row.get(1));
+        let kelas_str = cell_to_string(row.get(2)).to_uppercase();
+        let status_raw = cell_to_string(row.get(3)).to_uppercase();
+        let wali = cell_to_string(row.get(4));
+        let hp = cell_to_string(row.get(5));
 
         if nama.is_empty() {
             continue;
         }
 
+        let kelas_id = kelas_lookup.get(&kelas_str).copied();
+        let status = match status_raw.as_str() {
+            "CALON_PPDB" | "CALON PPDB" => "CALON_PPDB".to_string(),
+            "AKTIF" | "LULUS" | "PINDAH" | "BATAL" => status_raw,
+            _ => "AKTIF".to_string(),
+        };
+
         let res = sqlx::query(
-            "INSERT INTO siswa (uuid, nis, nisn, nama_lengkap, is_alumni_tk, status, nama_wali, hp_wali) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
-             ON DUPLICATE KEY UPDATE nisn = VALUES(nisn), nama_lengkap = VALUES(nama_lengkap), is_alumni_tk = VALUES(is_alumni_tk), nama_wali = VALUES(nama_wali), hp_wali = VALUES(hp_wali)",
+            "INSERT INTO siswa (uuid, nis, nama_lengkap, kelas_id, status, nama_wali, hp_wali) \
+             VALUES (?, ?, ?, ?, ?, ?, ?) \
+             ON DUPLICATE KEY UPDATE nama_lengkap = VALUES(nama_lengkap), kelas_id = COALESCE(VALUES(kelas_id), kelas_id), status = VALUES(status), nama_wali = VALUES(nama_wali), hp_wali = VALUES(hp_wali)",
         )
         .bind(Uuid::new_v4().to_string())
         .bind(if nis.is_empty() { None } else { Some(nis) })
-        .bind(if nisn.is_empty() { None } else { Some(nisn) })
         .bind(&nama)
-        .bind(is_alumni_tk)
+        .bind(kelas_id)
         .bind(&status)
         .bind(if wali.is_empty() { None } else { Some(wali) })
         .bind(if hp.is_empty() { None } else { Some(hp) })
